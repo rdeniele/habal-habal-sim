@@ -168,15 +168,11 @@ func _ready() -> void:
 	stunt_ramp = load("res://scenes/systems/stunt_ramp.gd").new()
 	stunt_ramp.game = self
 	add_child(stunt_ramp)
-	# Keep the stunt truck discoverable instead of leaving it unmarked across town.
-	_pin = {"pos": stunt_ramp.get_ramp_position(), "label": "STUNT RAMP"}
-	hud.set_map_pin(true, _pin["pos"])
 	_refresh_mouse(true)
 	if not GameState.story_done:
 		story.start()
 		return
 	_morning_message()
-	hud.show_toast("The motorcycle ramp truck is marked on your map. Follow the GPS line to find it.", 5.0)
 
 
 ## What to do this morning (renters first need to rent at the shop next door).
