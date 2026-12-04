@@ -1,7 +1,7 @@
 class_name Phone
 extends PanelContainer
 ## Your smartphone: a home screen with apps. "Sakay" is the rider app (our own fictional
-## ride-hailing brand, with your suki inside); plus Maps, Tracker, News and Challenges.
+## ride-hailing brand, with your suki inside); plus Maps, Tracker, News.
 ## Slides in from the right. Two ways it can be open:
 ##   - "peek": pops up by itself for a new booking; mouse stays locked (use keys 1 / 2)
 ##   - focused: opened with Tab; mouse is free so you can click buttons
@@ -16,13 +16,12 @@ signal break_pressed
 signal tracker_pressed
 signal suki_pressed
 signal news_pressed
-signal challenges_pressed
 
 const W := 320.0
 const H := 620.0
 ## [app id, name under the icon, icon color]
 const APPS := [["sakay", "Sakay", "#14a39a"], ["maps", "Maps", "#2e9e55"], ["tracker", "Tracker", "#e8862e"],
-	["news", "Balita", "#3a78d8"], ["challenges", "Challenges", "#8338ec"]]
+	["news", "Balita", "#3a78d8"]]
 const TEAL := Color("#14a39a")
 const TEAL_DARK := Color("#0e7c75")
 const INK := Color("#1d2733")
@@ -32,7 +31,7 @@ const GREEN := Color("#2ecc71")
 const ORANGE := Color("#ff8c42")
 const RED := Color("#ef476f")
 
-var app := "home"        # "home", "sakay", "maps" or "info" (News / Challenges pages)
+var app := "home"        # "home", "sakay", "maps" or "info" (News page)
 var map: Minimap         # the Maps app: free riding
 var ride_map: Minimap    # inside Sakay: the way to your passenger / drop-off
 signal big_map_pressed
@@ -275,8 +274,6 @@ func _on_app_icon(id: String) -> void:
 			tracker_pressed.emit()
 		"news":
 			news_pressed.emit()
-		"challenges":
-			challenges_pressed.emit()
 		_:
 			open_app(id)
 
@@ -296,7 +293,7 @@ func open_app(id: String) -> void:
 		_show_new_content()
 
 
-## A reading page for the News and Challenges apps.
+## A reading page for the News app.
 func show_app(name_of_app: String, color: Color, title: String, body: String) -> void:
 	_info_title.text = title
 	_info_body.text = body
@@ -344,10 +341,6 @@ func _draw_icon(icon: Button, id: String) -> void:
 			icon.draw_rect(Rect2(c + Vector2(-13, -12), Vector2(26, 8)), Color("#3a78d8"))
 			for y: float in [1.0, 7.0, 12.0]:
 				icon.draw_rect(Rect2(c + Vector2(-13, y), Vector2(26, 2.5)), Color("#3a78d8"))
-		"challenges":  # a trophy
-			icon.draw_colored_polygon(PackedVector2Array([c + Vector2(-14, -17), c + Vector2(14, -17), c + Vector2(8, 3), c + Vector2(-8, 3)]), white)
-			icon.draw_rect(Rect2(c + Vector2(-3, 3), Vector2(6, 9)), white)
-			icon.draw_rect(Rect2(c + Vector2(-11, 12), Vector2(22, 5)), white)
 
 
 # --- Scrolling ---------------------------------------------------------------

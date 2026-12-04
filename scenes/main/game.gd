@@ -32,7 +32,6 @@ const BOUNDS_CHECK := 0.25        # seconds between out-of-bounds checks
 
 var day_cycle: DayCycle
 var city_day: CityDay
-var challenges: Challenges
 var needs: Needs
 var traffic: Traffic
 var pedestrians: Pedestrians
@@ -152,9 +151,6 @@ func _ready() -> void:
 	city_day = CityDay.new()
 	add_child(city_day)
 	city_day.setup(self)
-	challenges = Challenges.new()
-	add_child(challenges)
-	challenges.setup(self)
 	motor_security = load("res://scenes/systems/motor_security.gd").new()
 	motor_security.game = self
 	add_child(motor_security)

@@ -33,7 +33,6 @@ func setup(p_graph: RoadGraph, rng: RandomNumberGenerator, a: int, b: int, billi
 	is_billionaire = billionaire
 	if billionaire:
 		model = CharacterModel.make_look("billionaire", CharacterModel.billionaire_look(), 90.0, false)
-		LowPoly.label(self, "Billionaire", Vector3(0, 2.15, 0), 0.24).modulate = Color("#ffd166")
 	else:
 		model = CharacterModel.make(rng, rng.randf() < 0.5, "", 90.0, false)   # copied from a template
 	add_child(model)

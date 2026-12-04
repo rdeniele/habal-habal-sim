@@ -442,14 +442,6 @@ func show_style_score(jump_points: int, total_points: int) -> void:
 	_style_time = 4.0
 
 
-## Same spot as the stunt score, for the ride's challenge results.
-func show_style_note(text: String) -> void:
-	_style_label.text = text
-	_style_label.visible = true
-	_style_label.modulate.a = 1.0
-	_style_time = 4.0
-
-
 ## GPS arrow + text. `angle` = radians, 0 = straight ahead, positive = to the left.
 func set_nav(text: String, color: Color, angle: float) -> void:
 	_nav_panel.visible = true

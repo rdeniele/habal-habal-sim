@@ -42,8 +42,6 @@ var home: Dictionary = Homes.new_home()
 var pets: Array = []
 ## Regular passengers: {id: {"trust", "rides", "last_day", "story"}} (see Regulars).
 var regulars: Dictionary = {}
-## Riding challenge progress (see Challenges).
-var challenges: Dictionary = {}
 
 # --- Body needs (0-100). Reset each morning after sleeping. ---
 var hunger: float = 80.0   # 100 = full, 0 = starving
@@ -98,7 +96,6 @@ func reset_new_game() -> void:
 	total_rides = 0
 	pets = []
 	regulars = {}
-	challenges = {}
 	wake_up_needs()
 	player_name = ""
 	player_female = false
@@ -199,7 +196,6 @@ func to_dict() -> Dictionary:
 		"style_points": style_points, "achievements": achievements.duplicate(), "motor_storage": motor_storage.duplicate(true),
 		"story_done": story_done, "ratings": ratings.duplicate(), "pets": pets.duplicate(true),
 		"regulars": regulars.duplicate(true),
-		"challenges": challenges.duplicate(),
 		"upgrades": upgrades.duplicate(),
 		"home": home.duplicate(true),
 		"story_seen": story_seen.duplicate(), "total_rides": total_rides,
@@ -240,9 +236,6 @@ func from_dict(d: Dictionary) -> void:
 		for key: String in saved_regulars[id]:
 			entry[key] = int(saved_regulars[id][key])
 		regulars[id] = entry
-	var saved_challenges: Dictionary = d.get("challenges", {})
-	for key: String in saved_challenges:
-		challenges[key] = int(saved_challenges[key])
 	var saved_upgrades: Dictionary = d.get("upgrades", {})
 	for key: String in saved_upgrades:
 		upgrades[key] = int(saved_upgrades[key])

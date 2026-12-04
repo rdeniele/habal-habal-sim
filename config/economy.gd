@@ -55,16 +55,6 @@ const ZONE_SAFE_KMH: float = 15.0       # faster than this through flood / roadw
 const ROUGH_COMFORT_PER_SECOND: float = 2.5
 const FORECAST_HOUR: float = 18.0       # evening warning about tomorrow
 
-# --- Riding challenges (optional goals; never change ratings) ---------------
-const CHALLENGE_GOALS: Dictionary = {"smooth": [5, 25, 75], "overtake": [15, 75, 200],
-	"efficient": [5, 25, 75], "streak": [5, 15, 30], "stunt": [200, 1000, 3000]}
-const CHALLENGE_REWARDS: Array = [200, 600, 1500]   # Bronze, Silver, Gold (once each)
-const SMOOTH_COMFORT: float = 90.0
-const EFFICIENT_ROUTE_RATIO: float = 1.15   # ride at most 15% farther than the GPS route
-const OVERTAKE_GAP: float = 0.55            # meters from the vehicle's side to your center
-const OVERTAKE_MAX_KMH: float = 70.0
-const CHALLENGE_BUMP_IMPACT: float = 3.0    # m/s: a harder bump ends the safe streak
-
 # --- Bookings --------------------------------------------------------------
 const BOOKING_ACCEPT_SECONDS: float = 15.0
 ## Seconds between booking requests when your rating is 5.0 (random in this range).

@@ -44,7 +44,7 @@ func _ready() -> void:
 	phone.open_app("home")
 	await _wait(0.6)
 	await _shot("phone_home")
-	for id: String in ["sakay", "maps", "news", "challenges"]:
+	for id: String in ["sakay", "maps", "news"]:
 		phone._on_app_icon(id)
 		await _wait(0.5)
 		await _shot("phone_" + id)
