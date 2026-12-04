@@ -24,10 +24,15 @@ var from_id := -1
 var to_id := -1
 var progress := 0.0            # meters along the current road piece
 var seg_len := 1.0
+var _lane_start := Vector3.ZERO
+var _lane_direction := Vector3.FORWARD
 var heading := 0.0
 var stopped_for_rage := false
 var honk_cooldown := 0.0
 var careless := false          # ~1 in 10 drivers don't watch crossing traffic (crashes happen)
+var runs_red_lights := false   # rare rule-breakers can be ticketed by an enforcer
+var _running_red_signal := false
+var _npc_ticket_time := 0.0
 var crash_time := 0.0          # > 0 while recovering from a crash (stopped, knocked sideways)
 var _crash_offset := Vector3.ZERO
 var _crash_vel := Vector3.ZERO
@@ -38,7 +43,7 @@ var _horn: AudioStreamPlayer3D
 var _blocked_time := 0.0
 
 
-func setup(p_traffic: Traffic, rng: RandomNumberGenerator, a: int, b: int) -> void:
+func setup(p_traffic: Traffic, rng: RandomNumberGenerator, a: int, b: int, fraction: float = -1.0) -> void:
 	traffic = p_traffic
 	graph = traffic.world.road_graph
 	var v := VehicleModels.random_vehicle(rng)
@@ -61,15 +66,19 @@ func setup(p_traffic: Traffic, rng: RandomNumberGenerator, a: int, b: int) -> vo
 	_horn.bus = "SFX"
 	_horn.unit_size = 8.0
 	add_child(_horn)
-	_start_segment(a, b, rng.randf_range(0.0, 0.6))
+	_start_segment(a, b, rng.randf_range(0.0, 0.6) if fraction < 0.0 else fraction)
 	speed = max_speed * 0.6
 	careless = rng.randf() < 0.1
+	runs_red_lights = rng.randf() < 0.025
 
 
 func _start_segment(a: int, b: int, frac: float = 0.0) -> void:
 	from_id = a
 	to_id = b
-	seg_len = maxf(0.5, graph.get_point(a).distance_to(graph.get_point(b)))
+	var segment := graph.get_point(b) - graph.get_point(a)
+	seg_len = maxf(0.5, segment.length())
+	_lane_direction = segment / seg_len
+	_lane_start = lane_position(graph, a, b, 0.0)
 	progress = seg_len * frac
 	_place()
 
@@ -84,6 +93,11 @@ func _physics_process(delta: float) -> void:
 	honk_cooldown = maxf(0.0, honk_cooldown - delta)
 	if crash_time > 0.0:
 		_crash_step(delta)
+		return
+	if _npc_ticket_time > 0.0:
+		_npc_ticket_time -= delta
+		speed = move_toward(speed, 0.0, BRAKE * delta)
+		_place()
 		return
 	var desired := 0.0 if stopped_for_rage else _desired_speed()
 	var rate := ACCEL if desired > speed else BRAKE
@@ -101,7 +115,7 @@ func _physics_process(delta: float) -> void:
 
 ## How fast we want to go right now (obstacles, lights, turns).
 func _desired_speed() -> float:
-	var want := max_speed
+	var want := max_speed * traffic.speed_scale_at(global_position)
 	# Something in front of us (another vehicle, the player, a pedestrian)?
 	var gap := traffic.gap_ahead(self, LOOKAHEAD)
 	if gap < LOOKAHEAD:
@@ -115,7 +129,10 @@ func _desired_speed() -> float:
 	# Red / yellow light at the end of this road piece?
 	var remaining := seg_len - progress
 	if remaining < 20.0 and remaining > 2.0 and traffic.must_stop_at(to_id, from_id):
-		want = minf(want, maxf(0.0, (remaining - LIGHT_STOP_DIST) * 1.1))
+		if runs_red_lights:
+			_running_red_signal = true
+		else:
+			want = minf(want, maxf(0.0, (remaining - LIGHT_STOP_DIST) * 1.1))
 	# Slow down before a sharp turn
 	if remaining < 12.0 and _next_turn_sharp:
 		want = minf(want, 5.0)
@@ -128,6 +145,14 @@ var _next_turn_sharp := false
 
 func _pick_next() -> void:
 	var nxt := _next_id if _next_id != -1 else _choose_next(from_id, to_id)
+	if _running_red_signal and traffic.must_stop_at(to_id, from_id):
+		var incoming := (graph.get_point(to_id) - graph.get_point(from_id)).normalized()
+		var outgoing := (graph.get_point(nxt) - graph.get_point(to_id)).normalized()
+		var cross_y := incoming.z * outgoing.x - incoming.x * outgoing.z
+		var right_turn := cross_y < -0.5 and incoming.dot(outgoing) < 0.6
+		if not right_turn:
+			traffic.report_red_light_violation(self, to_id, global_position)
+	_running_red_signal = false
 	_next_id = -1
 	_start_segment(to_id, nxt)
 	_next_id = _choose_next(from_id, to_id)
@@ -153,15 +178,19 @@ func _choose_next(a: int, b: int) -> int:
 	return best
 
 
+static func lane_position(g: RoadGraph, from: int, to: int, fraction: float) -> Vector3:
+	var a := g.get_point(from)
+	var b := g.get_point(to)
+	var dir := a.direction_to(b)
+	var right := Vector3(-dir.z, 0, dir.x)
+	var lane := clampf(g.road_width(from, to) * 0.25, 1.2, 3.2)
+	return a.lerp(b, fraction) + right * lane
+
+
 ## Position on the road, offset into the right-hand lane.
 func _place() -> void:
-	var a := graph.get_point(from_id)
-	var b := graph.get_point(to_id)
-	var dir := (b - a) / seg_len
-	var right := Vector3(-dir.z, 0, dir.x)
-	var lane := clampf(graph.road_width(from_id, to_id) * 0.25, 1.2, 3.2)
-	var pos := a + dir * progress + right * lane + _crash_offset
-	var target_heading := atan2(-dir.x, -dir.z)
+	var pos := _lane_start + _lane_direction * progress + _crash_offset
+	var target_heading := atan2(-_lane_direction.x, -_lane_direction.z)
 	heading = lerp_angle(heading, target_heading, 0.25) if speed > 0.1 else target_heading
 	global_transform = Transform3D(Basis(Vector3.UP, heading + _crash_yaw), Vector3(pos.x, 0.0, pos.z))
 
@@ -198,3 +227,7 @@ func honk() -> void:
 	honk_cooldown = 6.0
 	_horn.stream = Sfx.horn(kind)
 	_horn.play()
+
+
+func stop_for_npc_ticket() -> void:
+	_npc_ticket_time = 3.5

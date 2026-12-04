@@ -48,19 +48,19 @@ Then every day:
 3. A booking pops up: press **1** to accept (or **2** to decline) within 15 seconds.
 4. Follow the **GPS**: the blue route on the minimap (bottom-left), the arrow at the top, and the green beam.
    The minimap always shows **H = home**, G = gas, M = motor shop, + = clinic, S = driving school,
-   orange dots = sari-sari stores. Press **M** for the full city map. Stop next to the passenger.
+   orange dots = sari-sari stores. Open the phone (**Tab**) > **Maps** > **BIG MAP** for the full city map. Stop next to the passenger.
 5. They hop on. Ride smoothly to the orange beam: hard braking and bumps make them uncomfortable.
    Speed is up to you: a late student or a nurse wants you to hurry, Lola wants you to take it slow.
-6. Stop at the drop-off: you get paid and rated (1-5 stars). Good ratings = more bookings.
-7. Visit the **Motor Shop** (E at its door) anytime to buy/rent another motor, repair damage, or sell yours.
+6. Stop at the drop-off: you get paid and rated (1-5 stars). Good ratings = more bookings. Passenger dialogue is in Hiligaynon.
+7. Visit the **Motor Shop** (E at its door) anytime to buy/rent another motor, repair damage, or sell yours. Enter SM City Bacolod or Ayala Malls Capitol Central to shop at the grocery.
 8. Ready to stop? Tap **LAST RIDE** in the app: your next booking drops off near home.
    Then ride home, park, and press **E at your front door** to end the day.
    You'll see the **End of Day** summary (fares, gas, rent, net earnings), then the game **auto-saves**.
    Renting? Rent your motor each morning at the Motor Shop (next to your house). At the end of the day,
    **return it there and pay the ₱350 boundary**. Not returned / can't pay = debt; 3 unpaid days = it's taken back.
-   Stay out past 2 AM and you fall asleep on the road. Sakay sends no bookings 11 PM - 5 AM.
+   Work any hour of the day or night while you have energy. Night bookings are more likely to be call-center and other shift workers. End the day at home when you are ready to sleep.
 9. Watch your **food, water and energy** (bottom-left). Buy food and drinks at sari-sari stores (E at the
-   orange dots) or the gas station. Stand still on foot to rest. Need a pause? Tap **TAKE A BREAK** in the app.
+   orange dots), the mall groceries, or the gas station; purchases go into the motorcycle's rear storage box. Stop and press **E** on the bike to use stored supplies. Stand still on foot to rest. Need a pause? Tap **TAKE A BREAK** in the app.
    Let a meter hit zero and you faint and wake up at the clinic (₱500).
 10. **Traffic is real**: cars, jeepneys, tricycles and motorbikes drive on the right, stop at red lights
     and honk if you block them. People walk the sidewalks and cross the streets: don't hit them!
@@ -85,15 +85,14 @@ Then every day:
 13. The game starts in **first person** (press **C** to change; it remembers your choice). On the motor the
     mouse turns your head and the **side mirrors** show the traffic behind you. On foot, your **fists** show
     when you punch or block.
-14. **Explore**: open the full map (**M**), **left click** to drop a **pin** (click near SM City, Ayala,
+14. **Explore**: open the full map (phone > **Maps** > **BIG MAP**, **Esc** closes it), **left click** to drop a **pin** (click near SM City, Ayala,
     the Cathedral, the Plaza, the Capitol or the Lagoon to pick it), and the GPS takes you there.
     Right click removes the pin. When you're not working (offline or on a break), the GPS shows the way HOME.
 15. Low on gas? Ride into the **Gasolinahan**, stop at the pump and press **E**. Out of gas? Hold W to push.
 16. **Sounds & music**: a putt-putt scooter engine, horns for every vehicle type, crashes, punches, the
     enforcer's whistle, city noise, and a laid-back guitar tune that plays like a radio while you ride.
     All made in code (no sound files). Volumes in **Settings** (Music / Sound effects).
-17. Passengers have several lines for every moment (getting on, chatting, thanks, complaints), so rides
-    don't repeat. All in Hiligaynon, Bisaya, Tagalog and English.
+17. Passengers have several Hiligaynon lines for every moment (getting on, chatting, thanks, complaints), and reply after you answer them.
 - **Sky**: drifting painted-style clouds (different weather every day, clear to cloudy), orange
    sunsets, a moon and twinkling stars at night. Made in code (`scenes/world/sky.gdshader`); preview it
    without the game: `python tools/sky_preview.py sky.png`.
@@ -116,7 +115,7 @@ Then every day:
 | Interact / refuel at pump | E | A |
 | Sakay phone | Tab | Back |
 | Accept / decline booking | 1 / 2 | D-pad up / down |
-| Full map (left click: pin, right click: remove pin) | M | LB |
+| Full map (left click: pin, right click: remove pin) | Phone > Maps > BIG MAP, Esc closes | – |
 | Fight: punch / block / dodge | J or left mouse / K or right mouse (hold) / L | X / B / RB |
 | Change camera | C | R3 |
 | Controls help | F1 | |

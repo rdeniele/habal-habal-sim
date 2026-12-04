@@ -11,9 +11,6 @@ extends Node
 signal trip_completed(fare: int, tip: int, stars: int)
 signal final_ride_done   # the "Last Ride" trip is finished: time to go home
 
-## Sakay doesn't send bookings late at night (hours, 24h clock).
-const CLOSED_FROM := 23.0
-const OPEN_FROM := 5.0
 ## The final "Last Ride" booking drops off within this distance of home.
 const HOME_DROP_RADIUS := 150.0
 
@@ -29,32 +26,41 @@ const PICKUP_MIN_M := 80.0        # distances are "city block" distances (|dx| +
 const PICKUP_MAX_M := 450.0
 const TRIP_MIN_M := 150.0
 const TRIP_MAX_M := 800.0
-const EXPECTED_SPEED := 7.0       # m/s used to judge if a trip was "late" (~25 km/h)
+const EXPECTED_SPEED := 18.0      # m/s: normal city riding is about 65 km/h
+const SLOW_SPEED_KMH := 20.0      # below this, a passenger considers the ride slow
+const NORMAL_SPEED_KMH := 65.0    # comfortable normal target
+const FAST_SPEED_KMH := 80.0      # above this, the ride is clearly fast
 
 # Comfort penalties
 const HARD_BRAKE_DECEL := 8.5     # m/s^2 counts as a hard brake
 const HARD_BRAKE_PENALTY := 30.0  # comfort per second of hard braking
-const SCARY_SPEED_KMH := 70.0
+const SCARY_SPEED_KMH := 70.0  # Tutorial passenger's comfort limit.
 const CRASH_REVIEWS := [
-	"Never again! Halos mapatay ako!  (I almost died!)",
-	"Delikado magmaneho!  (Dangerous driver!)",
-	"Nagdalagan ako pauli. 0 stars kung puwede.  (I ran home. 0 stars if I could.)",
-	"Wala preno si manong!  (Does this rider even brake?)",
+	"Indi na gid liwat! Halos mapatay ako!",
+	"Delikado magmaneho!",
+	"Nagdalagan ako pauli. Wala gid tani bituon!",
+	"Wala preno si manong!",
 ]
-## How fast each kind of passenger is happy to go (km/h). Late students and nurses on
-## an emergency want you to hurry; Lola wants you to take it slow. No speed limit fines:
-## speed is between you and your passenger.
-const COMFY_SPEED := {"student": 85.0, "office": 80.0, "nurse": 85.0, "call_center": 80.0, "teen": 90.0,
-	"worker": 75.0, "seaman": 75.0, "tourist": 60.0, "vendor": 55.0, "tita": 50.0, "lola": 40.0}
-const SCARY_SPEED_PENALTY := 4.0  # comfort per second above scary speed
+const PACE_LABEL := {"quick": "Fast ride (65-80+ km/h)", "steady": "Normal ride (around 65 km/h)", "gentle": "Slow ride (around 20 km/h)"}
+const SCARY_SPEED_PENALTY := 1.0  # only sustained preference mismatches reduce comfort
 const BUMP_PENALTY := 3.0         # comfort per m/s of impact
+
+## Special bookings. weight = how often; trip = drop-off distance range; the rest is the reward.
+const JOBS := [
+	{"id": "normal", "weight": 40},
+	{"id": "rush", "weight": 14, "tag": "RUSH", "note": "Late na! Arrive quickly for a 50% bonus."},
+	{"id": "careful", "weight": 12, "tag": "FRAGILE", "note": "Carrying a cake. Ride smooth for +₱60."},
+	{"id": "long", "weight": 10, "tag": "LONG TRIP", "note": "Far drop-off, bigger fare.", "trip": [800.0, 1800.0]},
+	{"id": "short", "weight": 10, "tag": "QUICK HOP", "note": "Just around the corner. +₱25.", "trip": [80.0, 200.0], "bonus": 25},
+	{"id": "pasalubong", "weight": 8, "tag": "PASALUBONG", "note": "Heavy bags of piaya. +₱40 if you keep it steady.", "bonus": 40},
+	{"id": "generous", "weight": 6, "tag": "BIGAY-TIP", "note": "Promises a good tip for a 5-star ride."},
+]
 
 const PICKUP_COLOR := Color("#2ecc71")
 const DROPOFF_COLOR := Color("#ff8c42")
 
 var stage: Stage = Stage.OFFLINE
 var last_ride := false   # player pressed "Last Ride": next booking ends near home
-var _closed_shown := false
 
 var world: GameWorld
 var player: Player
@@ -62,11 +68,28 @@ var motor: Motorcycle
 var hud: HUD
 var phone: Phone
 var cam: FollowCamera
+var regulars := Regulars.new()
+# set by CityDay
+var fare_multiplier := 1.0         # rain / festival demand
+var wait_multiplier := 1.0         # fewer bookings in the rain
+var raining := false               # passengers get your spare raincoat
+var ride_lines: Array = []         # what passengers say about today's conditions
+var rough_ride := 0.0              # comfort lost per second right now
+var _request_seconds := Economy.BOOKING_ACCEPT_SECONDS
+var _story_pending := false        # a suki story moment is waiting / showing
 
 var _rng := RandomNumberGenerator.new()
 var _names: Array = []
 var _personalities: Array = []
+var _rider_replies: Dictionary = {}
 var _personality_bag: Array = []   # shuffled; refilled when empty (no repeats in a row)
+var _billionaire: Dictionary = {}  # a rare passenger, kept out of the bag
+var rich_chance := Economy.BILLIONAIRE_BOOKING_CHANCE
+var vip_chance := Economy.BILLIONAIRE_VIP_CHANCE
+var office: Dictionary = {}        # the Acqron office (an address, like any drop-off)
+const OFFICE_FROM_HOME := 1500.0   # city-block meters
+const VIP_MIN_TRIP := 700.0        # only a VIP drive if the office is really far from the pickup
+const VIP_JOB := {"id": "vip", "tag": "VIP", "note": "Long drive to the Acqron office. Smooth and safe pays big."}
 var _next_request_in := 0.0
 var _request: Dictionary = {}
 var _request_time_left := 0.0
@@ -77,8 +100,14 @@ var _sfx: AudioStreamPlayer
 var _comfort := 100.0
 var _pickup_time := 0.0
 var _trip_time := 0.0
+var _moving_seconds := 0.0
+var _slow_seconds := 0.0
+var _fast_seconds := 0.0
+var _pace_mismatch_seconds := 0.0
 var _complain_cooldown := 0.0
 var _said_ride_line := false
+var _pending_reply_type := ""
+var _reply_sequence := 0
 var _board_start := Vector3.ZERO
 
 
@@ -105,8 +134,12 @@ func setup(p_world: GameWorld, p_player: Player, p_motor: Motorcycle, p_hud: HUD
 	phone.decline_pressed.connect(decline)
 	phone.cancel_pressed.connect(cancel_trip)
 	phone.last_ride_pressed.connect(request_last_ride)
+	hud.passenger_reply_selected.connect(_on_passenger_reply_selected)
 	phone.break_pressed.connect(toggle_break)
+	phone.suki_pressed.connect(show_regulars)
 	motor.bumped.connect(_on_bumped)
+	_place_office()
+	regulars.setup(world)
 
 
 func _load_dialog() -> void:
@@ -115,6 +148,8 @@ func _load_dialog() -> void:
 	if parsed is Dictionary:
 		_names = parsed.get("names", [])
 		_personalities = parsed.get("personalities", [])
+		_rider_replies = parsed.get("rider_replies", {})
+		_billionaire = parsed.get("billionaire", {})
 	if _names.is_empty():
 		_names = ["Juan"]
 	if _personalities.is_empty():
@@ -159,21 +194,18 @@ func _physics_process(delta: float) -> void:
 		stage = Stage.SEARCHING   # safety: a trip without data can't continue
 	match stage:
 		Stage.SEARCHING:
+			if _story_pending:
+				return   # no new bookings while a suki is talking to you
 			_next_request_in -= delta
-			if is_closed_hours():
-				if not _closed_shown:
-					_closed_shown = true
-					phone.show_message("Sakay is resting", "No bookings from 11 PM to 5 AM. Go home and sleep!")
-				_next_request_in = maxf(_next_request_in, 2.0)
-			else:
-				if _closed_shown:
-					_closed_shown = false
-					phone.show_message("Looking for passengers...", "Stay near the roads. Bookings come faster when your rating is high.")
-				if _next_request_in <= 0.0:
-					_make_request()
+			if GameState.energy <= 0.0:
+				stage = Stage.BREAK
+				phone.show_message("Pahuway anay", "Kapoy ka na gid. Pahuway kag kaon ukon inom anay antes magbalik sa trabaho.")
+				_refresh_last_ride_button()
+			elif _next_request_in <= 0.0:
+				_make_request()
 		Stage.REQUEST:
 			_request_time_left -= delta
-			phone.update_request_timer(_request_time_left / Economy.BOOKING_ACCEPT_SECONDS)
+			phone.update_request_timer(_request_time_left / _request_seconds)
 			if _request_time_left <= 0.0:
 				decline()
 				hud.show_toast("Booking expired", 2.0)
@@ -188,7 +220,7 @@ func _physics_process(delta: float) -> void:
 				# Rider drove away: passenger goes back and keeps waiting.
 				_passenger.wait_again(_request["pickup"]["pos"])
 				stage = Stage.TO_PICKUP
-				hud.show_dialog(str(_request["name"]), "Uy! Hulat anay! (Hey, wait!)")
+				hud.show_dialog(str(_request["name"]), "Uy! Hulat anay!")
 		Stage.TO_DROPOFF:
 			_trip_time += delta
 			_track_comfort(delta)
@@ -244,12 +276,7 @@ func _schedule_next_request(first: bool) -> void:
 	wait *= 1.0 + (5.0 - GameState.rating) * Economy.BOOKING_LOW_RATING_SLOWDOWN
 	if first:
 		wait *= 0.5
-	_next_request_in = wait
-
-
-func is_closed_hours() -> bool:
-	var h := GameState.hour_of_day()
-	return h >= CLOSED_FROM or h < OPEN_FROM
+	_next_request_in = wait * wait_multiplier
 
 
 ## "Last Ride" button: the next booking will be the final one, ending near home.
@@ -287,41 +314,111 @@ func toggle_break() -> void:
 	_refresh_last_ride_button()
 
 
+func _pick_pace(kind: String) -> String:
+	var roll := _rng.randf()
+	if kind in ["student", "teen"]:
+		return "quick" if roll < 0.75 else ("steady" if roll < 0.95 else "gentle")
+	if kind in ["lola", "lolo", "buntis"]:
+		return "gentle" if roll < 0.75 else ("steady" if roll < 0.95 else "quick")
+	return "steady" if roll < 0.5 else ("quick" if roll < 0.75 else "gentle")
+
+
 func _make_request() -> void:
 	var here := motor.global_position
+	if not last_ride and GameState.story_done:
+		var suki := regulars.pick(here)
+		if not suki.is_empty():
+			_offer_regular(suki)
+			return
+	var job := _pick_job()
 	var pickup := _pick_point(here, PICKUP_MIN_M, PICKUP_MAX_M, {})
 	var dropoff := {}
 	if not pickup.is_empty():
 		if last_ride:
 			dropoff = _pick_near_home(pickup)
 		else:
-			dropoff = _pick_point(pickup["pos"], TRIP_MIN_M, TRIP_MAX_M, pickup)
+			var span: Array = job.get("trip", [TRIP_MIN_M, TRIP_MAX_M])
+			dropoff = _pick_point(pickup["pos"], span[0], span[1], pickup)
 	if pickup.is_empty() or dropoff.is_empty():
 		_next_request_in = 3.0   # try again soon
 		return
 	var trip_m := _city_dist(pickup["pos"], dropoff["pos"])
-	var person := _next_personality()
+	var rich := not _billionaire.is_empty() and _rng.randf() < rich_chance
+	# the billionaire often wants a VIP drive to his office
+	if rich and not last_ride and not office.is_empty() and _rng.randf() < vip_chance \
+			and _city_dist(pickup["pos"], office["pos"]) >= VIP_MIN_TRIP:
+		job = VIP_JOB
+		dropoff = office
+		trip_m = _city_dist(pickup["pos"], office["pos"])
+	var person := _billionaire if rich else _next_personality()
 	var kind: String = person.get("id", "")
+	var pace := _pick_pace(kind)
 	var female := Passenger.is_female_for(kind, _rng)
-	var lang := Settings.passenger_language
-	if lang == "mixed":
-		lang = ["hil", "ceb", "tl", "en"][_rng.randi() % 4]
+	var lang := "hil"
 	_request = {
-		"name": Passenger.random_name(female, _rng),
+		"name": "Boss (Billionaire)" if rich else Passenger.random_name(female, _rng),
 		"female": female,
 		"rating": _rng.randf_range(4.3, 5.0),
 		"personality": person,
+		"pace": pace,
+		"pace_label": PACE_LABEL[pace],
 		"lang": lang,
 		"pickup": pickup,
 		"dropoff": dropoff,
 		"pickup_m": _city_dist(here, pickup["pos"]),
 		"trip_m": trip_m,
-		"fare": Economy.calc_fare(trip_m / 1000.0, GameState.hour_of_day()),
-		"surge": Economy.is_surge(GameState.hour_of_day()),
+		"fare": int(round(Economy.calc_fare(trip_m / 1000.0, GameState.hour_of_day()) * fare_multiplier)),
+		"surge": Economy.is_surge(GameState.hour_of_day()) or fare_multiplier > 1.0,
 		"final": last_ride,
+		"job": {} if last_ride else job,
 	}
+	_show_offer(Economy.BOOKING_ACCEPT_SECONDS)
+
+
+## A booking from a regular passenger: same person, same places every time.
+func _offer_regular(suki: Dictionary) -> void:
+	var person := {}
+	for p: Dictionary in _personalities:
+		if p.get("id", "") == suki["kind"]:
+			person = p.duplicate(true)
+	if not person.is_empty():
+		person["lines"]["greeting"] = {"hil": [suki["greeting"]]}
+	var pickup: Dictionary = suki["pickup"]
+	var dropoff: Dictionary = suki["dropoff"]
+	var trip_m := _city_dist(pickup["pos"], dropoff["pos"])
+	var personal: bool = suki["personal"]
+	var fare := int(round(Economy.calc_fare(trip_m / 1000.0, GameState.hour_of_day()) * fare_multiplier))
+	if personal:
+		fare = int(round(fare * Economy.PERSONAL_FARE_MULTIPLIER))
+	_request = {
+		"name": suki["name"],
+		"female": suki["female"],
+		"rating": 5.0,
+		"personality": person,
+		"pace": suki["pace"],
+		"pace_label": PACE_LABEL[suki["pace"]],
+		"lang": "hil",
+		"pickup": pickup,
+		"dropoff": dropoff,
+		"pickup_m": _city_dist(motor.global_position, pickup["pos"]),
+		"trip_m": trip_m,
+		"fare": fare,
+		"surge": Economy.is_surge(GameState.hour_of_day()) or fare_multiplier > 1.0,
+		"final": false,
+		"personal": personal,
+		"regular": suki["id"],
+		"seed": suki["seed"],
+		"job": {"id": "suki", "tag": "SUKI", "note": "\"%s\"" % suki["message"] if personal \
+				else "A familiar passenger. Ride well to earn their trust."},
+	}
+	_show_offer(Economy.PERSONAL_ACCEPT_SECONDS if personal else Economy.BOOKING_ACCEPT_SECONDS)
+
+
+func _show_offer(seconds: float) -> void:
 	stage = Stage.REQUEST
-	_request_time_left = Economy.BOOKING_ACCEPT_SECONDS
+	hud.clear_replies()
+	_request_seconds = seconds
+	_request_time_left = seconds
 	phone.show_request(_request)
 	_peeked = not phone.is_open
 	if _peeked:
@@ -329,10 +426,84 @@ func _make_request() -> void:
 	_play(Sfx.ping())
 
 
+## The Acqron office: one fixed address about 1.5 km from home, marked with a sign.
+func _place_office() -> void:
+	var home: Vector3 = world.get_place("home")["door"]
+	var best := INF
+	for p in world.address_points:
+		var off := absf(_city_dist(home, p["pos"]) - OFFICE_FROM_HOME)
+		if off < best:
+			best = off
+			office = p.duplicate()
+	if office.is_empty():
+		return
+	office["label"] = "Acqron Office, %s" % str(office.get("street", "Bacolod"))
+	var to_road: Vector3 = (office["road_dir"] as Vector3).normalized()
+	var sign := Node3D.new()
+	sign.name = "AcqronOffice"
+	world.add_child(sign)
+	sign.global_position = (office["pos"] as Vector3) - to_road * 1.2
+	sign.rotation.y = atan2(to_road.x, to_road.z)   # the sign faces the road
+	for x: float in [-1.35, 1.35]:
+		LowPoly.box(sign, Vector3(0.14, 2.9, 0.14), Color("#3a3f4a"), Vector3(x, 1.45, 0))
+	LowPoly.box(sign, Vector3(3.1, 1.25, 0.12), Color("#0d1526"), Vector3(0, 3.0, 0))
+	LowPoly.box(sign, Vector3(3.1, 0.12, 0.16), Color("#4f8cff"), Vector3(0, 2.36, 0))
+	for line: Array in [["ACQRON", 3.22, 0.62, Color.WHITE], ["OFFICE  ·  acqron.com", 2.68, 0.26, Color("#9fc0ff")]]:
+		for face: float in [1.0, -1.0]:
+			var l := LowPoly.label(sign, line[0], Vector3(0, line[1], 0.08 * face), line[2])
+			l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			l.double_sided = false
+			l.rotation.y = 0.0 if face > 0 else PI
+			l.modulate = line[3]
+			l.visibility_range_end = 150.0
+
+
+## Which kind of booking comes in next.
+func _pick_job() -> Dictionary:
+	var total := 0
+	for j: Dictionary in JOBS:
+		total += int(j["weight"])
+	var r := _rng.randi() % total
+	for j: Dictionary in JOBS:
+		r -= int(j["weight"])
+		if r < 0:
+			return j
+	return JOBS[0]
+
+
+## The extra money a special booking earns, if you met its condition.
+func _job_bonus(fare: int, stars: int) -> int:
+	var job: Dictionary = _request.get("job", {})
+	match str(job.get("id", "")):
+		"vip":
+			if stars < 4:
+				return 0
+			return Economy.VIP_BONUS + (Economy.VIP_SMOOTH_BONUS if _comfort >= 85.0 else 0)
+		"rush":
+			return int(fare * 0.5) if _trip_time <= float(_request["trip_m"]) / EXPECTED_SPEED + 12.0 else 0
+		"careful":
+			return 60 if _comfort >= 85.0 else 0
+		"pasalubong":
+			return int(job["bonus"]) if _comfort >= 70.0 else 0
+		"short":
+			return int(job["bonus"])
+		"generous":
+			return _rng.randi_range(80, 200) if stars == 5 else 0
+	return 0
+
+
 ## Next passenger type from a shuffled bag, so every type shows up before any repeats.
 func _next_personality() -> Dictionary:
 	if _personalities.is_empty():
 		return {}
+	# Overnight rides are common for call-center and other shift workers.
+	if GameState.hour_of_day() >= 21.0 or GameState.hour_of_day() < 6.0:
+		var night_roll := _rng.randf()
+		var night_type := "call_center" if night_roll < 0.5 else ("nurse" if night_roll < 0.68 else "")
+		if night_type != "":
+			for p: Dictionary in _personalities:
+				if str(p.get("id", "")) == night_type:
+					return p
 	if _personality_bag.is_empty():
 		_personality_bag = _personalities.duplicate()
 		_personality_bag.shuffle()
@@ -377,7 +548,13 @@ func accept() -> void:
 	_passenger = Passenger.new()
 	get_parent().add_child(_passenger)
 	var person_kind: String = (_request["personality"] as Dictionary).get("id", "")
-	_passenger.build(_rng, str(_request["name"]), person_kind, bool(_request["female"]))
+	var look_rng := _rng
+	if _request.has("regular"):   # a regular always looks the same
+		look_rng = RandomNumberGenerator.new()
+		look_rng.seed = int(_request["seed"])
+	_passenger.build(look_rng, str(_request["name"]), person_kind, bool(_request["female"]))
+	if _request.has("regular"):
+		_passenger.add_name_tag(str(_request["name"]))
 	var pickup: Dictionary = _request["pickup"]
 	var pos: Vector3 = pickup["pos"]
 	var road_dir: Vector3 = pickup["road_dir"]
@@ -409,12 +586,15 @@ func cancel_trip() -> void:
 		_passenger.queue_free()
 		_passenger = null
 	GameState.today["cancelled"] = int(GameState.today["cancelled"]) + 1
+	if _request.has("regular"):
+		regulars.change_trust(str(_request["regular"]), Economy.TRUST_CANCEL)
 	hud.show_toast("Trip cancelled", 2.0)
 	_back_to_searching()
 
 
 ## Drop everything (used by debug respawn): passenger disappears, back to searching.
 func abort_trip() -> void:
+	hud.clear_replies()
 	if not is_busy():
 		return
 	motor.detach_passenger()
@@ -439,13 +619,20 @@ func _on_passenger_reached_motor() -> void:
 		return
 	_passenger.sit_on(motor.get_seat_mount(), Motorcycle.PASSENGER_SEAT)
 	motor.attach_passenger(_passenger)
+	if raining:
+		_passenger.model.set_raincoat(true, Color("#3a86ff"))
+		hud.show_toast("Ginpahuram mo sang kapote ang pasahero.", 2.5)
 	stage = Stage.TO_DROPOFF
 	_trip_time = 0.0
+	_moving_seconds = 0.0
+	_slow_seconds = 0.0
+	_fast_seconds = 0.0
+	_pace_mismatch_seconds = 0.0
 	_comfort = 100.0
 	_said_ride_line = false
 	var drop: Dictionary = _request["dropoff"]
 	_marker.show_at(drop["pos"], DROPOFF_COLOR, "DROP-OFF")
-	phone.show_trip("Drop off %s" % _request["name"], ["● %s" % drop["label"], "Fare %s" % Economy.format_peso(int(_request["fare"]))], false)
+	phone.show_trip("Drop off %s" % _request["name"], ["● %s" % drop["label"], _request["pace_label"], "Fare %s" % Economy.format_peso(int(_request["fare"]))], false)
 	_say("greeting")
 
 
@@ -455,9 +642,23 @@ func _track_comfort(delta: float) -> void:
 	var before := _comfort
 	if motor.last_accel < -HARD_BRAKE_DECEL:
 		_comfort -= HARD_BRAKE_PENALTY * delta
-	var comfy: float = COMFY_SPEED.get((_request["personality"] as Dictionary).get("id", ""), SCARY_SPEED_KMH)
-	if motor.get_speed_kmh() > comfy:
+	var speed := motor.get_speed_kmh()
+	if speed >= 8.0:
+		_moving_seconds += delta
+		if speed <= SLOW_SPEED_KMH:
+			_slow_seconds += delta
+		if speed >= FAST_SPEED_KMH:
+			_fast_seconds += delta
+	var pace: String = _request.get("pace", "steady")
+	var mismatch := (pace == "quick" and speed > 8.0 and speed <= SLOW_SPEED_KMH) \
+		or (pace in ["steady", "gentle"] and speed >= FAST_SPEED_KMH)
+	if mismatch:
+		_pace_mismatch_seconds += delta
+	else:
+		_pace_mismatch_seconds = maxf(0.0, _pace_mismatch_seconds - delta * 2.0)
+	if _pace_mismatch_seconds > 8.0:
 		_comfort -= SCARY_SPEED_PENALTY * delta
+	_comfort -= rough_ride * delta
 	_comfort = maxf(0.0, _comfort)
 	if _comfort < before and _comfort < 80.0:
 		_maybe_complain()
@@ -497,6 +698,10 @@ func on_crash(lethal: bool = false) -> void:
 	if stage != Stage.TO_DROPOFF or _passenger == null:
 		return
 	# Passenger falls off too, gets scared and cancels: no fare, 1 star.
+	if _request.has("regular"):
+		lethal = false   # regulars always survive; they just trust you less
+		regulars.change_trust(str(_request["regular"]), Economy.TRUST_CRASH)
+	hud.clear_replies()
 	motor.detach_passenger()
 	var off := motor.global_position + motor.global_transform.basis * Vector3(1.2, 0, 0.8)
 	_passenger.get_off_and_leave(get_parent(), off + Vector3.UP * 0.05, _nearest_sidewalk(off))
@@ -508,7 +713,7 @@ func on_crash(lethal: bool = false) -> void:
 		var side := _nearest_sidewalk(off)
 		_passenger.run_away(side, side + away.normalized() * 25.0)
 		_passenger.got_up.connect(_post_crash_review.bind(_passenger, str(_request["name"])), CONNECT_ONE_SHOT)
-		_say("complain")
+		_say("complain", false)
 	_passenger = null
 	GameState.add_rating(1)
 	GameState.today["cancelled"] = int(GameState.today["cancelled"]) + 1
@@ -533,6 +738,13 @@ func _complete_trip() -> void:
 	var tip := 0
 	if stars == 5 and _rng.randf() < Economy.TIP_CHANCE_5_STAR:
 		tip = _rng.randi_range(Economy.TIP_MIN, Economy.TIP_MAX)
+	if (_request["personality"] as Dictionary).get("id", "") == "billionaire" and stars >= 4:
+		tip = _rng.randi_range(Economy.BILLIONAIRE_TIP_MIN, Economy.BILLIONAIRE_TIP_MAX)
+	tip += _job_bonus(fare, stars)
+	var suki_id := str(_request.get("regular", ""))
+	if suki_id != "":
+		tip += regulars.tip(suki_id, stars)
+		regulars.record_ride(suki_id, stars)
 
 	motor.detach_passenger()
 	var off := motor.global_position + motor.global_transform.basis * Vector3(1.0, 0, 0.6)
@@ -552,10 +764,35 @@ func _complete_trip() -> void:
 	hud.show_toast("+%s%s\n%s" % [Economy.format_peso(fare), tip_text, star_text], 3.5)
 	_play(Sfx.cash())
 	trip_completed.emit(fare, tip, stars)
+	if suki_id != "" and stars >= 4:
+		var lines := regulars.take_story(suki_id)
+		if not lines.is_empty():
+			_play_story(suki_id, lines)
 	if bool(_request.get("final", false)):
 		_finish_last_ride()
 	else:
 		_back_to_searching()
+
+
+## A short story moment with a regular, after you drop them off.
+func _play_story(id: String, lines: Array) -> void:
+	_story_pending = true
+	await get_tree().create_timer(2.0).timeout
+	while hud.dialog_box.is_open or absf(motor.speed) >= STOP_SPEED:
+		await get_tree().create_timer(0.3).timeout
+	hud.clear_replies()
+	for line: Array in lines:
+		await hud.dialog_box.say(str(line[0]), str(line[1]))
+	_story_pending = false
+	hud.show_toast("Suki level: %s" % Regulars.LEVEL_NAMES[regulars.level(id)], 3.0)
+
+
+## Phone button "MGA SUKI" (not while a booking or trip is on screen).
+func show_regulars() -> void:
+	if stage == Stage.REQUEST or is_busy():
+		hud.show_toast("Finish your booking first.", 2.0)
+		return
+	phone.show_message("Mga suki", regulars.summary())
 
 
 ## After the final trip: go offline and head home.
@@ -581,8 +818,12 @@ func _calc_stars() -> int:
 		stars -= 1
 	if _comfort < 40.0:
 		stars -= 1
-	var expected_trip := float(_request["trip_m"]) / EXPECTED_SPEED + 20.0
-	if _trip_time > expected_trip * 1.4:
+	var pace: String = _request.get("pace", "steady")
+	var expected_trip := float(_request["trip_m"]) / (5.5 if pace == "gentle" else EXPECTED_SPEED) + 20.0
+	var too_slow := pace == "quick" and _moving_seconds >= 10.0 and _slow_seconds > _moving_seconds * 0.45
+	if too_slow or _trip_time > expected_trip * 1.4:
+		stars -= 1
+	if pace in ["steady", "gentle"] and _moving_seconds >= 10.0 and _fast_seconds > _moving_seconds * 0.35:
 		stars -= 1
 	var expected_pickup := float(_request["pickup_m"]) / EXPECTED_SPEED + 30.0
 	if _pickup_time > expected_pickup * 2.0:
@@ -603,7 +844,7 @@ func _back_to_searching() -> void:
 
 # --- Helpers -----------------------------------------------------------------
 
-func _say(line_type: String) -> void:
+func _say(line_type: String, allow_reply: bool = true) -> void:
 	if _request.is_empty():
 		return
 	var person: Dictionary = _request["personality"]
@@ -611,14 +852,35 @@ func _say(line_type: String) -> void:
 		return
 	var lines: Dictionary = person["lines"]
 	var by_lang: Dictionary = lines.get(line_type, {})
-	var options: Variant = by_lang.get(str(_request["lang"]), by_lang.get("en", ""))
+	var options: Variant = by_lang.get("hil", "")
 	var text := ""
 	if options is Array and not (options as Array).is_empty():
 		text = str((options as Array).pick_random())   # several lines per situation: pick one
 	elif options is String:
 		text = options
+	if line_type == "ride" and not ride_lines.is_empty():
+		text = str(ride_lines.pick_random())
 	if text != "":
-		hud.show_dialog(str(_request["name"]), text)
+		var replies := PackedStringArray()
+		if allow_reply:
+			_pending_reply_type = line_type
+			var topic := line_type
+			if line_type == "ride" and _rider_replies.has(person.get("id", "")):
+				topic = str(person["id"])
+			var translations: Dictionary = _rider_replies.get(topic, {})
+			replies = PackedStringArray(translations.get("hil", []))
+		hud.show_dialog(str(_request["name"]), text, 8.0 if replies.size() == 2 else 4.5, replies)
+
+
+func _on_passenger_reply_selected(_index: int) -> void:
+	if _request.is_empty() or stage != Stage.TO_DROPOFF:
+		return
+	_reply_sequence += 1
+	var sequence := _reply_sequence
+	var response_type := "ride" if _pending_reply_type == "greeting" else _pending_reply_type
+	await get_tree().create_timer(2.0).timeout
+	if sequence == _reply_sequence and not _request.is_empty() and stage == Stage.TO_DROPOFF:
+		_say(response_type, false)
 
 
 func _update_nav(target: Vector3, text: String, color: Color) -> void:

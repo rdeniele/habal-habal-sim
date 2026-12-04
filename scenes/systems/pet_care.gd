@@ -1,7 +1,7 @@
 class_name PetCare
 extends Node
 ## Hands-on with dogs and cats.
-##   E  lift the one beside you, then E again to caress it
+##   E  feed a stray, pet it on the ground, then lift it; pet again while carrying
 ##   1  adopt (it's yours: it waits outside home)     2  put it down (a pet goes home)
 ##   F  by your motor with your cat in your arms: it rides in the front, where the food goes,
 ##      and now and then climbs onto your lap. Dogs don't ride.
@@ -20,6 +20,7 @@ var cat: Animal = null         # riding on the motor
 var on_lap := false
 var bite_chance := Economy.BITE_CHANCE   # tests set this
 var _stroke_left := 0.0
+var _ground_pet: Animal
 var _lap_left := 8.0
 var _basket: Node3D
 var _rng := RandomNumberGenerator.new()
@@ -70,7 +71,15 @@ func prompt() -> String:
 	var animal := nearest()
 	if animal == null:
 		return ""
-	return "[E]  Lift your %s" % animal.kind if animal.pet else "[E]  Lift the stray %s  (it might bite)" % animal.kind
+	if animal.pet:
+		return "[E]  Lift your %s" % animal.kind
+	match animal.trust:
+		Animal.Trust.UNFED:
+			return "[E]  Feed the stray %s" % animal.kind
+		Animal.Trust.FED:
+			return "The %s is eating..." % animal.kind if animal._eating > 0.0 else "[E]  Pet the stray %s" % animal.kind
+		_:
+			return "[E]  Carry the stray %s  (it might bite)" % animal.kind if animal.can_carry() else "Petting the %s..." % animal.kind
 
 
 ## E. Returns true when it was about an animal.
@@ -86,11 +95,21 @@ func try_interact() -> bool:
 	var animal := nearest()
 	if animal == null or game.combat.is_in_combat():
 		return false
-	lift(animal)
+	if animal.can_carry():
+		lift(animal)
+	elif animal.trust == Animal.Trust.UNFED:
+		animal.feed()
+	elif animal.pet_on_ground():
+		_ground_pet = animal
+		_stroke_left = STROKE_SECONDS
+		var offset: Vector3 = animal.global_position - game.player.global_position
+		game.player.face_yaw(atan2(-offset.x, -offset.z))
 	return true
 
 
 func lift(animal: Animal) -> void:
+	if not animal.can_carry() or held != null:
+		return
 	if not animal.pet and _rng.randf() < bite_chance:
 		animal.scare(game.player.global_position)
 		game.on_bitten(animal.kind)
@@ -113,7 +132,7 @@ func caress() -> void:
 
 ## Seconds of petting left (drives the stroking hand), 0 when not petting.
 func stroking() -> float:
-	return _stroke_left if held != null else 0.0
+	return _stroke_left
 
 
 func adopt() -> void:
@@ -230,9 +249,15 @@ func _physics_process(delta: float) -> void:
 		var left := cat
 		cat = null
 		animals.send_home(left)
+	_stroke_left = maxf(0.0, _stroke_left - delta)
+	if is_instance_valid(_ground_pet):
+		if trouble or player.state != Player.State.ON_FOOT or player.global_position.distance_to(_ground_pet.global_position) > REACH + 0.4:
+			_stroke_left = 0.0
+		if _stroke_left <= 0.0 or held != null:
+			_ground_pet = null
+	player.petting_ground = is_instance_valid(_ground_pet)
+	player.stroke = sin(_stroke_left * 7.0) * 0.25 if _stroke_left > 0.0 else 0.0
 	if held != null:
-		_stroke_left = maxf(0.0, _stroke_left - delta)
-		player.stroke = sin(_stroke_left * 7.0) * 0.25 if _stroke_left > 0.0 else 0.0
 		_carry()
 	_show_basket(cat != null)
 	if cat == null:

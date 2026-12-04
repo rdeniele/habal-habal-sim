@@ -63,13 +63,15 @@ func show_summary(data: Dictionary) -> void:
 		_notes.remove_child(c)
 		c.queue_free()
 	_title.text = "End of Day %d" % int(data["day"])
-	var income := int(data["fares"]) + int(data["tips"])
+	var income := int(data["fares"]) + int(data["tips"]) + int(data.get("driver", 0))
 	var costs := int(data["gas_spent"]) + int(data["rent_paid"]) + int(data["clinic"]) + int(data["repairs"]) \
 		+ int(data.get("food", 0)) + int(data.get("fines", 0))
 	var net := income - costs
 	_row("Rides completed", str(int(data["rides"])), INK)
 	_row("Fares", Economy.format_peso(int(data["fares"])), GOOD)
 	_row("Tips", Economy.format_peso(int(data["tips"])), GOOD)
+	if int(data.get("driver", 0)) > 0:
+		_row("Second driver", Economy.format_peso(int(data["driver"])), GOOD)
 	_row("Gas", "-" + Economy.format_peso(int(data["gas_spent"])), BAD)
 	_row("Rent / boundary", "-" + Economy.format_peso(int(data["rent_paid"])), BAD)
 	_row("Food & drinks", "-" + Economy.format_peso(int(data.get("food", 0))), BAD)

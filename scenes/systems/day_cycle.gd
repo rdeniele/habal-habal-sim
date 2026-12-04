@@ -25,6 +25,8 @@ var motor: Motorcycle
 var cam: FollowCamera
 var night_amount := 0.0   # 0 = day, 1 = night (other systems can read this)
 var _sky_day := -1        # which day's clouds the sky shows
+var overcast := 0.0       # 1 = rainy sky (set by CityDay)
+var _day_cover := 0.4
 
 
 func setup(p_world: GameWorld, p_motor: Motorcycle, p_cam: FollowCamera) -> void:
@@ -57,10 +59,18 @@ func update_now() -> void:
 		_sky_day = GameState.day
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash(_sky_day * 7919)
-		sky.set_shader_parameter("cloud_cover", rng.randf_range(0.15, 0.75))
+		_day_cover = rng.randf_range(0.15, 0.75)
 		sky.set_shader_parameter("cloud_offset", Vector2(rng.randf_range(0, 500), rng.randf_range(0, 500)))
+	sky.set_shader_parameter("cloud_cover", lerpf(_day_cover, 1.0, overcast))
+	if overcast > 0.0:
+		var grey := Color("#6f7a86") * clampf(float(k[4]) + 0.1, 0.2, 1.0)
+		grey.a = 1.0
+		sky.set_shader_parameter("sky_top", (k[2] as Color).lerp(grey.darkened(0.2), 0.8 * overcast))
+		sky.set_shader_parameter("sky_horizon", (k[3] as Color).lerp(grey, 0.8 * overcast))
+		sun.light_energy = float(k[0]) * (1.0 - 0.6 * overcast)
+	world.environment.fog_density = (0.0045 if Settings.graphics == "low" else 0.0018) * (1.0 + 2.0 * overcast)
 	world.environment.ambient_light_energy = k[4]
-	world.environment.fog_light_color = (k[3] as Color).lerp(Color("#cfe3ee"), 0.3)
+	world.environment.fog_light_color = (k[3] as Color).lerp(Color("#cfe3ee"), 0.3).lerp(Color("#8a939e"), 0.6 * overcast)
 	night_amount = k[5]
 	world.set_night_glow(night_amount)
 	# bloom: lamps, windows and headlights get a soft glow after dark (not on Low)

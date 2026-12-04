@@ -11,7 +11,7 @@ const MUTED := Color("#6b7785")
 const CONTROLS_TEXT := """On foot: WASD walk · Shift run · Mouse look · F get on motor · E interact
 On motor: W gas · S brake/reverse · A/D steer · Space handbrake · H horn · F get off
 Sakay app: Tab phone · 1 accept · 2 decline
-Camera: C change view   ·   M full map   ·   Esc pause   ·   F1 controls help
+Camera: C change view   ·   Tab phone (maps)   ·   Esc pause   ·   F1 controls help
 Needs: E at a sari-sari store to eat/drink · stand still on foot to rest
 Fighting (Milestone 5): J / left mouse punch · K / right mouse block · L dodge
 Gamepad: LS move/steer · RT gas · LT brake · Y get on/off · A interact · RB handbrake · Back phone"""

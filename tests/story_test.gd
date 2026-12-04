@@ -66,10 +66,10 @@ func _physics_process(delta: float) -> void:
 		if not _tried_expensive:
 			_tried_expensive = true
 			var before := GameState.money
-			hud.shop.purchase.emit("honda_beat", 0, "buy")   # too expensive after the license fee
+			hud.shop.purchase.emit("lakbay_pitik", 0, "buy")   # too expensive after the license fee
 			_check(hud.shop.visible and GameState.money == before, "can't buy a motor you can't afford")
 		else:
-			hud.shop.purchase.emit("honda_navi", 1, "buy")
+			hud.shop.purchase.emit("lakbay_munti", 1, "buy")
 		return
 
 	var d := hud.dialog_box
@@ -132,7 +132,7 @@ func _final_checks() -> void:
 		" motor=", GameState.current_motor_id, " color=", GameState.motor_color_index)
 	_check(GameState.has_license, "has license")
 	_check(GameState.player_name == "Test Rider", "name saved")
-	_check(GameState.motor_mode == "own" and GameState.current_motor_id == "honda_navi", "owns a Honda Navi")
+	_check(GameState.motor_mode == "own" and GameState.current_motor_id == "lakbay_munti", "owns a Lakbay Munti")
 	_check(GameState.money == Economy.STARTING_MONEY - Economy.LICENSE_FEE - 56900, "paid license + motor")
 	_check(motor.is_active, "motor is active")
 	_check(game.booking.stage != BookingSystem.Stage.OFFLINE, "online after story")

@@ -31,8 +31,12 @@ const BAG_COLORS := ["#2b2d31", "#1d3557", "#6b4f3a", "#4a5e38", "#9d0208"]
 const RIDER_GREEN := Color("#4b6b3c")
 const RIDER_PANTS := Color("#36373c")
 const RIDER_DARK := Color("#26272b")
-## Detailed rigged rider made from the character sheet (image-to-3D). Female: not made yet.
+## Both riders and the street people share one art style, built in code by
+## tools/blender/make_sheet_people.py. (The earlier image-to-3D male rider is kept, unused,
+## in assets/characters/unused/.)
 const RIDER_MALE_MODEL := "res://assets/characters/rider_male.glb"
+const RIDER_FEMALE_MODEL := "res://assets/characters/rider_female.glb"
+const BILLIONAIRE_MODEL := "res://assets/characters/npc/billionaire.glb"
 ## Detailed NPCs built by tools/blender/make_npc.py: "<type>_<m|f>.glb"
 const NPC_MODELS := "res://assets/characters/npc/%s_%s.glb"
 
@@ -64,6 +68,7 @@ var _bone_map: Array = []      # per bone: [pivot Node3D or null, align Basis]
 var _rest_global: Array = []   # per bone: rest Transform3D in skeleton space
 ## Hands reach for these (e.g. the motor's grips): {"l": Node3D, "r": Node3D}. Skinned model only.
 var hand_targets: Dictionary = {}
+var hide_right_hand := false     # a posed glove is shown in its place (see Motorcycle)
 var _first_person := false     # the camera is in our head: hide the head, keep the body
 var _helmet_on := false
 var _stoop := 0.0         # elders lean forward a little
@@ -103,8 +108,13 @@ static func rider_look(female: bool) -> Dictionary:
 		"bottom": "cargo", "bottom_color": RIDER_PANTS, "shoe_color": Color("#3a3b40"),
 		"gloves": RIDER_DARK, "backpack": Color("#465a35"), "bandage": true,
 		"helmet": Color("#ececea"), "build": "average", "age": "adult",
-		"model": "" if female else RIDER_MALE_MODEL,
+		"model": RIDER_FEMALE_MODEL if female else RIDER_MALE_MODEL,
 	}
+
+
+## The billionaire: one particular man in a brown sweatshirt and round glasses.
+static func billionaire_look() -> Dictionary:
+	return {"body": "male", "height": 1.0, "age": "adult", "helmet": Color(0, 0, 0, 0), "model": BILLIONAIRE_MODEL}
 
 
 ## A random everyday person. `kind` hints the outfit: "", "student", "tita", "office",
@@ -444,6 +454,15 @@ func _attach_skin(path: String) -> void:
 			m.visibility_range_end_margin = 10.0
 		if not cast_shadows:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# code-built people keep their clothing colors in the vertices; Godot's importer
+		# doesn't always switch that on
+		for i in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(i) as BaseMaterial3D
+			if mat != null and mat.resource_name == "Body":
+				mat.vertex_color_use_as_albedo = true
+				mat.rim_enabled = true   # a soft edge light, so rounded forms read like the sheet
+				mat.rim = 0.2
+				mat.rim_tint = 0.7
 	_bind_skin()
 	# the helmet sits on the model's head bone
 	var att := BoneAttachment3D.new()
@@ -455,9 +474,12 @@ func _attach_skin(path: String) -> void:
 	var k := 1.0 / maxf(_rel(_skel).basis.get_scale().y, 0.0001)   # the skeleton may be in centimeters
 	# image-to-3D models (with a "head_end" bone) vs. our code-built NPCs: the head sits differently
 	var generated := _skel.find_bone("head_end") >= 0
-	var hy: float = 0.055 if generated else 0.128
-	var hs: float = 1.22 if generated else 1.1
+	# our people (measured): the head runs from about -0.03 to 0.26 above the head bone, and the
+	# helmet's middle is 0.128 (times its scale) above this node
+	var hs: float = 1.22 if generated else 1.0
+	var hy: float = 0.055 if generated else 0.142 - 0.128 * hs
 	_helmet.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * hs * k), Vector3(0, hy, 0.015) * k)
+	_show_under_helmet()
 	_sync_skin()
 
 
@@ -543,7 +565,7 @@ var _ik_cache := {}   # per side, the turns used this frame: {"upper": Quaternio
 
 
 func _reach(i: int, t: Transform3D, desired: Array, parent: int) -> Variant:
-	if hand_targets.is_empty() or not is_inside_tree():
+	if hand_targets.is_empty():
 		return null
 	var bname := _skel.get_bone_name(i)
 	var side := "l" if bname.begins_with("Left") else "r"
@@ -568,8 +590,14 @@ func _reach(i: int, t: Transform3D, desired: Array, parent: int) -> Variant:
 		var q2: Quaternion = (_ik_cache.get(side, {}) as Dictionary).get("fore", Quaternion.IDENTITY)
 		return Transform3D(Basis(q2) * rest.basis, t.origin)
 	# upper arm: solve the whole arm now
-	var skel_global := global_transform * _rel(_skel)
-	var w: Vector3 = skel_global.affine_inverse() * target.global_position   # target in skeleton space
+	var w: Vector3
+	if is_inside_tree() and target.is_inside_tree():
+		w = _skel.global_transform.affine_inverse() * target.global_position
+	elif is_ancestor_of(target):
+		# Traffic templates carry their own grips and are baked outside the scene tree.
+		w = _rel(_skel).affine_inverse() * _rel(target).origin
+	else:
+		return null
 	var s := t.origin
 	var to_w := w - s
 	var d := clampf(to_w.length(), 0.001, (l1 + l2) * 0.999)
@@ -602,7 +630,7 @@ func _rel(n: Node3D) -> Transform3D:
 
 
 ## Turn every bone to match our joints (all in the skeleton's space).
-func _sync_skin() -> void:
+func _sync_skin() -> Array[Transform3D]:
 	# the skeleton can sit under extra nodes (the importer's "Armature"), so measure it for real
 	var skel_xf := _rel(_skel)
 	var model_from_skel := skel_xf.basis.orthonormalized()
@@ -641,6 +669,9 @@ func _sync_skin() -> void:
 		_skel.set_bone_pose_position(i, local.origin)
 		if _skel.get_bone_name(i) == "Head":
 			_skel.set_bone_pose_scale(i, Vector3.ONE * (0.001 if _first_person else 1.0))
+		elif _skel.get_bone_name(i) == "RightHand":
+			_skel.set_bone_pose_scale(i, Vector3.ONE * (0.001 if hide_right_hand else 1.0))
+	return desired
 
 
 ## Performance: bake the ~40 little pieces into a few meshes (one per moving part).
@@ -734,14 +765,53 @@ func set_helmet(on: bool, pop: bool = false) -> void:
 	_helmet_on = on
 	_helmet.visible = on and not _first_person
 	_hair.visible = not on and _skel == null
+	_show_under_helmet()
 	if on and pop:
 		_helmet.scale = Vector3.ONE * 1.5
 		create_tween().tween_property(_helmet, "scale", Vector3.ONE, 0.25) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Rain poncho (kapote) over the body. Safe to call every frame.
+func set_raincoat(on: bool, color: Color = Color("#f2c230")) -> void:
+	var coat := _upper.get_node_or_null("Raincoat") as Node3D
+	if not on:
+		if coat != null:
+			_upper.remove_child(coat)
+			coat.queue_free()
+		return
+	if coat != null:
+		return
+	coat = Node3D.new()
+	coat.name = "Raincoat"
+	_upper.add_child(coat)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.25
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# [top radius, bottom radius, height, centre height]: shoulders, then the flared skirt
+	for piece: Array in [[0.1, 0.27, 0.18, 0.49], [0.27, 0.34, 0.5, 0.15]]:
+		var mesh := _tapered(piece[0], piece[1], piece[2], 8)
+		mesh.cap_top = false
+		mesh.cap_bottom = false
+		_part(coat, mesh, mat, Vector3(0, piece[3], 0), Vector3(1.0, 1.0, 0.72))
+
+
+func has_raincoat() -> bool:
+	return _upper.has_node("Raincoat")
+
+
 func has_helmet() -> bool:
 	return _helmet_on
+
+
+## Detailed models keep what a helmet would poke through (top of the hair, caps, a helmet
+## carried in the hand) in a mesh called "HideWithHelmet".
+func _show_under_helmet() -> void:
+	if _skin_root == null:
+		return
+	for mi in _skin_root.find_children("HideWithHelmet*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visible = not _helmet_on
 
 
 ## First person: we look out of this head, so hide it (head, hair, helmet) but keep the body,
@@ -935,19 +1005,26 @@ func _idle() -> void:
 
 ## Seated on a motor: thighs forward, shins down to the footboard.
 ## `arm_angle`: 1.15 = hands on the handlebar (rider), ~0.7 = holding on (passenger).
-func pose_sit(arm_angle: float = 1.15) -> void:
+func pose_sit(arm_angle: float = 1.15, on_bench: bool = false) -> Array[Transform3D]:
 	_reset_upper()
-	leg_l.rotation = Vector3(1.4, 0, 0.12)
-	leg_r.rotation = Vector3(1.4, 0, -0.12)
-	shin_l.rotation = Vector3(-1.35, 0, 0)
-	shin_r.rotation = Vector3(-1.35, 0, 0)
+	# The jeepney floor sits higher relative to the cushion than the scooter footboard.
+	var thigh := 1.72 if on_bench else 1.4
+	var spread := 0.04 if on_bench else 0.12
+	leg_l.rotation = Vector3(thigh, 0, spread)
+	leg_r.rotation = Vector3(thigh, 0, -spread)
+	shin_l.rotation = Vector3(-thigh + 0.05, 0, 0)
+	shin_r.rotation = shin_l.rotation
 	var rider := arm_angle > 1.0
-	_upper.rotation = Vector3(0.22 if rider else 0.06, 0, 0)   # riders lean into the handlebar
-	_head.rotation = Vector3(-0.18 if rider else -0.05, 0, 0)   # ...and look up at the road
+	_upper.rotation = Vector3(-0.22 if rider else -0.06, 0, 0)   # lean toward -Z, the handlebar
+	_head.rotation = Vector3(0.18 if rider else 0.05, 0, 0)   # ...and look up at the road
 	arm_l.rotation = Vector3(arm_angle * 0.8, 0, 0.14)
 	arm_r.rotation = Vector3(arm_angle * 0.8, 0, -0.14)
 	forearm_l.rotation = Vector3(0.5, 0, 0)
 	forearm_r.rotation = Vector3(0.5, 0, 0)
+	# Mounting and off-tree traffic baking both need the new pose immediately.
+	if has_skin():
+		return _sync_skin()
+	return []
 
 
 ## Back to standing (idle).

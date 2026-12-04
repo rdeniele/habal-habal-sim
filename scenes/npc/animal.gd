@@ -4,10 +4,12 @@ signal ran_off          # finished tumbling and running after a crash
 ## A street dog (aspin) or cat. Hangs around its stretch of sidewalk: walks, stands, sits,
 ## lies down, barks or meows now and then, and darts out of the way when you ride close or
 ## honk. They always get away: no collision, nobody hurts them.
-## You can creep up and pick one up (see scenes/systems/pet_care.gd); adopted ones are `pet`s.
+## Feed a stray and pet it on the ground before lifting it. Adopted ones are `pet`s.
 ## Model parts come from tools/blender/make_animals.py and are moved here (no skeleton).
+## Strays normally avoid traffic, but a fast motorcycle can clip them and send them tumbling.
 
 enum Mood { IDLE, WALK, SIT, LIE, FLEE }
+enum Trust { UNFED, FED, PETTED }
 
 const MODELS := {"dog": "res://assets/animals/dog.glb", "cat": "res://assets/animals/cat.glb"}
 ## [coat, patch, muzzle]
@@ -21,6 +23,8 @@ const COATS := {
 var kind := "dog"
 var look_seed := 0              # same seed = same coat (saved for pets)
 var pet := false                # yours: waits at home, never runs from you
+var trust := Trust.UNFED
+var _eating := 0.0
 var held := ""                 # "" free, "arms", "board" or "lap"
 var _happy := 0.0               # being petted
 var _vel := Vector3.ZERO        # tumbling after a crash
@@ -163,6 +167,12 @@ func tumble(launch: Vector3, ground: float) -> void:
 	speak()
 
 
+func hit_by_motor(impact: float, push: Vector3) -> void:
+	if held != "" or pet:
+		return
+	tumble(push * 0.7 + Vector3.UP * minf(impact * 0.35, 3.0), global_position.y)
+
+
 func _tumble_step(delta: float) -> void:
 	if not _landed:
 		_vel.y -= 14.0 * delta
@@ -206,6 +216,36 @@ func _flail(delta: float, amount: float) -> void:
 	_tail.rotation.y = sin(_phase * 1.3) * amount
 
 
+func feed() -> void:
+	if trust != Trust.UNFED:
+		return
+	trust = Trust.FED
+	mood = Mood.IDLE
+	_goal = _along
+	_mood_left = 4.0
+	_eating = 1.0
+	var snack := LowPoly.cylinder(self, 0.055, 0.035, Color("#af7548"),
+		Vector3(0, 0.025, -0.46 if kind == "dog" else -0.29), 8)
+	var tween := snack.create_tween()
+	tween.tween_interval(_eating)
+	tween.tween_callback(snack.queue_free)
+
+
+func can_carry() -> bool:
+	return pet or (trust == Trust.PETTED and _happy <= 0.0)
+
+
+func pet_on_ground() -> bool:
+	if trust != Trust.FED or _eating > 0.0 or held != "":
+		return false
+	trust = Trust.PETTED
+	mood = Mood.SIT
+	_goal = _along
+	_mood_left = 4.0
+	caress()
+	return true
+
+
 ## A caress: head up, tail going, a purr or a pant, and a little heart.
 func caress() -> void:
 	_happy = 1.8
@@ -237,6 +277,7 @@ func speak() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_eating = maxf(0.0, _eating - delta)
 	_happy = maxf(0.0, _happy - delta)
 	if held == "tumble":
 		_tumble_step(delta)
@@ -297,6 +338,8 @@ func _animate(delta: float, speed: float) -> void:
 	if _happy > 0.0:
 		tail = sin(_happy * (14.0 if kind == "dog" else 5.0)) * (0.6 if kind == "dog" else 0.3)
 		head_pitch = 0.22 + sin(_happy * 6.0) * 0.06
+	elif _eating > 0.0:
+		head_pitch = -0.55 + sin(_eating * 13.0) * 0.09
 	match mood:
 		Mood.WALK, Mood.FLEE:
 			if speed > 0.0:

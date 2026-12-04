@@ -105,15 +105,15 @@ func _run() -> void:
 func _intro() -> bool:
 	var d := hud.dialog_box
 	hud.set_objective("Prologue", "Your family needs money. Time to become a rider.")
-	await d.say("Nanay", "Maayong aga, 'Nak! Mahal na gid ang tanan subong... bugas, kuryente, tubig.\n(Good morning! Everything is so expensive now... rice, power, water.)")
-	await d.say("You", "Nay, ako na ang bahala. Mangin rider ko sang Sakay!\n(Leave it to me, Nay. I'll become a Sakay rider!)")
-	var pick := await d.choose("Nanay", "Rider? Kabalo ka bala magmaneho sang motor?\n(Rider? Do you even know how to ride a motorcycle?)", [
-		"Indi pa. Mag-driving school anay ko.  (Not yet, driving school first!)  - full tutorial",
-		"Kabalo na ko, Nay!  (I already know how!)  - skip to the license",
+	await d.say("Nanay", "Maayong aga, 'Nak! Mahal na gid ang tanan subong... bugas, kuryente, kag tubig.")
+	await d.say("Ikaw", "Nay, ako na ang bahala. Mangin Sakay rider ako!")
+	var pick := await d.choose("Nanay", "Rider? Kabalo ka bala magmaneho sang motor?", [
+		"Indi pa. Ma-eskwela anay ako magmaneho.  - kompleto nga paghanas",
+		"Kabalo na ako, Nay!  - diretso sa pagkuha sang lisensya",
 	])
 	if pick == 1:
-		await d.say("Nanay", "Sige, pero kinahanglan mo gihapon sang lisensya!\n(Okay, but you still need a license!)")
-	await d.say("Nanay", "May %s kita nga natipon. Gamita sing maayo, ha?\n(We saved up %s. Spend it wisely, okay?)" \
+		await d.say("Nanay", "Sige, pero kinahanglan mo gihapon sang lisensya!")
+	await d.say("Nanay", "May %s kita nga natipon. Gamita sing maayo, ha?" \
 		% [Economy.format_peso(GameState.money), Economy.format_peso(GameState.money)])
 	return pick == 1
 
@@ -124,7 +124,7 @@ func _driving_school() -> void:
 	game.add_child(_ground)
 	_yard_c = _ground.yard_center()
 	var door := _ground.office_door()
-	await _travel("Nag-jeep ka pakadto sa training ground sang Driving School...\n(You took a jeepney to the Driving School's training ground)", _ground.arrival_point(), 0.0)
+	await _travel("Nag-jeep ka pakadto sa lugar sang paghanas sa pagmaneho...", _ground.arrival_point(), 0.0)
 
 	# Instructor waiting in the yard + the yellow school motor
 	_jojo = Passenger.new()
@@ -136,7 +136,7 @@ func _driving_school() -> void:
 	_jojo.add_name_tag("Sir Jojo · Instructor")
 	_jojo.global_position = _yard_c + Vector3(7.0, 0, -9.0)
 	_jojo.face(door)
-	motor.setup("honda_navi")
+	motor.setup("lakbay_munti")
 	motor.set_paint(SCHOOL_YELLOW)
 	motor.set_active(true)
 	motor.place(_track_point(90.0) + Vector3(0, 0.2, 0), PI * 0.5)
@@ -145,8 +145,8 @@ func _driving_school() -> void:
 	_set_target(_jojo.global_position, "Sir Jojo", GREEN)
 	await _wait_interact(_jojo.global_position, "Istorya kay Sir Jojo  (Talk)")
 	_clear_target()
-	await d.say(INSTRUCTOR, "Welcome sa Driving School! Ako si Sir Jojo.\n(Welcome to Driving School! I'm Sir Jojo.)")
-	await d.say(INSTRUCTOR, "Una, sakay sa dalag nga motor. Lapit kag pindota ang F.\n(First, get on the yellow motor. Walk up to it and press F.)")
+	await d.say(INSTRUCTOR, "Maayong pag-abot sa eskwelahan sa pagmaneho! Ako si Sir Jojo.")
+	await d.say(INSTRUCTOR, "Una, sakay sa dalag nga motor. Palapit kag pindota ang F.")
 
 	hud.set_objective("Lesson 1 of 4", "Get on the yellow school motor (F).")
 	_set_target(motor.global_position, "School motor", SCHOOL_YELLOW)
@@ -172,8 +172,8 @@ func _driving_school() -> void:
 
 func _passenger_training() -> void:
 	var d := hud.dialog_box
-	await d.say(INSTRUCTOR, "Nami! Next: passenger training. Ako ang pasahero mo.\n(Nice! Next is passenger training. I'll be your passenger.)")
-	await d.say(INSTRUCTOR, "Indi pagbrake sing kusog kag indi magbangga. Kinahanglan labaw %d%% ang comfort ko.\n(No hard braking, no crashing. Keep my comfort above %d%%.)" % [int(PASS_COMFORT), int(PASS_COMFORT)])
+	await d.say(INSTRUCTOR, "Maayo! Sunod, maghanas ka sa pagpasakay sang pasahero. Ako ang pasahero mo.")
+	await d.say(INSTRUCTOR, "Indi pagpreno sing gulpi kag likawi ang pagbangga. Kinahanglan labaw sa %d%% ang akon kaharuhay." % int(PASS_COMFORT))
 
 	# Sir Jojo walks over and sits on the back.
 	var side := motor.global_position + motor.global_transform.basis * Vector3(0.8, 0, 0.6)
@@ -190,18 +190,18 @@ func _passenger_training() -> void:
 			break
 		await _sleep(1.5)
 		if result == "crash":
-			await d.say(INSTRUCTOR, "Aguy! Nagbangga kita! Liwat ta.\n(Ouch, we crashed! Let's try again.)")
+			await d.say(INSTRUCTOR, "Aguy! Nagbangga kita! Usbon ta liwat.")
 		else:
-			await d.say(INSTRUCTOR, "Comfort ko %d%% lang. Liwat ta, hinay-hinay lang.\n(My comfort was only %d%%. Again, nice and easy.)" % [int(_comfort), int(_comfort)])
+			await d.say(INSTRUCTOR, "%d%% lang ang akon kaharuhay. Usbon ta liwat, hinay-hinay lang." % int(_comfort))
 		await _reset_training()
 
-	await d.say(INSTRUCTOR, "Pasado ka! Comfort: %d%%. Ka-smooth sa imo!\n(You passed! So smooth!)" % int(_comfort))
+	await d.say(INSTRUCTOR, "Nakapasar ka! %d%% ang akon kaharuhay. Mahinay kag hapsay ang imo pagmaneho!" % int(_comfort))
 	# Sir Jojo gets off and goes back inside.
 	motor.detach_passenger()
 	var off := motor.global_position + motor.global_transform.basis * Vector3(1.0, 0, 0.6)
 	_jojo.get_off_and_leave(game, off, _ground.office_door())
 	_jojo = null
-	await d.say(INSTRUCTOR, "Kadto na sa Transport Office desk para sa lisensya mo.\n(Now go to the Transport Office desk for your license.)")
+	await d.say(INSTRUCTOR, "Kadto sa lamesa sang opisina para kuhaon ang imo lisensya.")
 
 
 ## One attempt at the route. Returns "pass", "crash" or "low".
@@ -247,20 +247,20 @@ func _license() -> void:
 	_set_target(door, "TRANSPORT OFFICE", GREEN)
 	await _wait_interact(door, "Transport Office desk")
 	_clear_target()
-	var player_name := await d.ask_text("Clerk", "Maayong aga! Ano ang imo bug-os nga ngalan?\n(Good morning! What's your full name?)", "Juan Dela Cruz")
+	var player_name := await d.ask_text("Clerk", "Maayong aga! Ano ang imo bug-os nga ngalan?", "Juan Dela Cruz")
 	GameState.player_name = player_name
-	var g := await d.choose("Clerk", "Lalaki ka ukon babaye?\n(Are you male or female?)", ["Lalaki (Male)", "Babaye (Female)"])
+	var g := await d.choose("Clerk", "Lalaki ka ukon babayi?", ["Lalaki", "Babayi"])
 	GameState.player_female = g == 1
 	player.refresh_look()
 	motor.refresh_rider()
-	await d.say("Clerk", "Salamat, %s. Ang license fee %s.\n(Thank you. The license fee is %s.)" \
-		% [player_name, Economy.format_peso(Economy.LICENSE_FEE), Economy.format_peso(Economy.LICENSE_FEE)])
+	await d.say("Clerk", "Salamat, %s. Ang bayad sa lisensya amo ang %s." \
+		% [player_name, Economy.format_peso(Economy.LICENSE_FEE)])
 	GameState.add_money(-Economy.LICENSE_FEE)
 	GameState.has_license = true
 	_play(Sfx.cash())
 	var number := "G07-26-%06d" % (randi() % 1000000)
 	await hud.license_card.show_card(player_name, number)
-	await d.say("Clerk", "Congrats! Next, kuha ka motor sa Motor Shop. Buy ukon rent, ikaw bahala.\n(Next, get a motor at the Motor Shop. Buy or rent, it's up to you.)")
+	await d.say("Clerk", "Maayong adlaw! Sunod, kuha ka motor sa tindahan. Ikaw ang magpili kon magbakal ukon mag-arkila.")
 
 
 func _motor_shop() -> void:
@@ -268,16 +268,16 @@ func _motor_shop() -> void:
 	motor.set_active(false)   # the school keeps its motor
 	var shop_place := world.get_place("motor_shop")
 	var door: Vector3 = shop_place["door"]
-	await _travel("Nag-jeep ka pakadto sa Motor Shop...\n(You took a jeepney to the Motor Shop)", door, PI)
+	await _travel("Nag-jeep ka pakadto sa tindahan sang motor...", door, PI)
 	hud.set_objective("Your first motor", "Enter the Motor Shop (E). Buy or rent your first motor.")
 	_set_target(door, "MOTOR SHOP", GREEN)
 	await _wait_interact(door, "Motor Shop")
 	_clear_target()
-	await d.say("Shop owner", "Maayo nga pag-abot, boss! Buy ukon rent? Kung rent, %s kada adlaw ang boundary.\n(Welcome! Buy or rent? Renting costs %s a day.)" \
-		% [Economy.format_peso(Economy.RENT_PER_DAY), Economy.format_peso(Economy.RENT_PER_DAY)])
+	await d.say("Tag-iya sang tindahan", "Maayong pag-abot! Magbakal ka ukon mag-arkila? Kon arkila, %s kada adlaw ang bayad." \
+		% Economy.format_peso(Economy.RENT_PER_DAY))
 	game.open_shop(true)
 	await game.shop_purchased
-	await d.say("Shop owner", "Salamat, boss! Ingat sa dalan!\n(Thanks, boss! Ride safe!)")
+	await d.say("Tag-iya sang tindahan", "Salamat! Halong sa dalan!")
 
 
 func _day_one() -> void:
@@ -372,7 +372,7 @@ func _jojo_complain() -> void:
 	if _complain_cooldown > 0.0:
 		return
 	_complain_cooldown = 5.0
-	var lines := ["Hinay lang! (Easy!)", "Ay! Ang akon likod! (Ow, my back!)", "Indi pagbrake sing kusog! (Don't brake so hard!)"]
+	var lines := ["Hinay lang!", "Ay! Ang akon likod!", "Indi pagpreno sing gulpi!"]
 	hud.show_dialog(INSTRUCTOR, lines[randi() % lines.size()], 3.0)
 
 
@@ -483,8 +483,8 @@ func _spawn_nanay() -> void:
 	_nanay.build_with_look("Nanay", {
 		"body": "female", "skin": Color("#b97d4f"), "hair": "bun", "hair_color": Color("#6b6b6b"),
 		"top": "dress", "top_color": Color("#e07a9b"), "bottom": "skirt", "bottom_color": Color("#e07a9b"),
-		"age": "old", "helmet": Color(0, 0, 0, 0),
-		"model": "res://assets/characters/npc/nanay.glb"})   # tools/blender/make_apose.py
+		"height": 0.97, "helmet": Color(0, 0, 0, 0),
+		"model": "res://assets/characters/npc/nanay.glb"})   # tools/blender/make_sheet_people.py
 	_nanay.add_name_tag("Nanay")
 	# Nanay stands a couple of steps away; you face her and the camera looks from the side
 	# so both of you are in view.

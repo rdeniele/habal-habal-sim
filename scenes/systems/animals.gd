@@ -10,6 +10,7 @@ const SCARE_RIDING := 8.0      # meters: a moving motor this close sends them ru
 const SCARE_HORN := 18.0
 const SPOOK_ON_FOOT := 3.5     # strays shy away if you walk or run this close...
 const SNEAK_SPEED := 1.6       # ...faster than this (crouch to creep up)
+signal animal_hit(animal: Animal, impact: float)
 
 var world: GameWorld
 var player: Player
@@ -53,6 +54,11 @@ func _physics_process(delta: float) -> void:
 		if not is_instance_valid(animal):
 			continue
 		var d := animal.global_position.distance_to(center)
+		if riding and speed > 10.0 and d < 1.45 and animal.held == "":
+			var impact := absf(motor.speed) * 0.8
+			animal.hit_by_motor(impact, motor.get_forward() * motor.speed)
+			animal_hit.emit(animal, impact)
+			continue
 		if (speed > 6.0 and d < SCARE_RIDING) or (honking and d < SCARE_HORN) or (riding and d < 2.0):
 			animal.scare(center)
 	if player.state == Player.State.ON_FOOT:

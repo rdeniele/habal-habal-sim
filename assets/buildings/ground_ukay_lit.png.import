@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dw6w31vqvgoh5"
-path="res://.godot/imported/ground_sarisari.png-9f21bb2c5052f9b7f6227581c2535eca.ctex"
+uid="uid://deqk1ohm2fk35"
+path="res://.godot/imported/ground_ukay_lit.png-90ccff74ca2023bd232e7e7a03548e3c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/buildings/ground_sarisari.png"
-dest_files=["res://.godot/imported/ground_sarisari.png-9f21bb2c5052f9b7f6227581c2535eca.ctex"]
+source_file="res://assets/buildings/ground_ukay_lit.png"
+dest_files=["res://.godot/imported/ground_ukay_lit.png-90ccff74ca2023bd232e7e7a03548e3c.ctex"]
 
 [params]
 

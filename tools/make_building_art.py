@@ -255,22 +255,6 @@ def base_floor(b):
     b.d.line([(0, 482), (S, 482)], fill=(190, 184, 174), width=4)
 
 
-def ground_sarisari(b):
-    base_floor(b)
-    b.goods((52, 178, 460, 360))
-    # strings of sachets
-    for x in range(70, 450, 44):
-        b.d.line([(x, 178), (x, 250)], fill=(220, 220, 210), width=2)
-        for y in range(186, 250, 18):
-            b.rect((x - 11, y, x + 11, y + 14), b.rng.choice([(220, 60, 60), (60, 150, 90), (240, 200, 60), (90, 110, 200)]))
-    b.grill((52, 178, 460, 360), (70, 120, 90), 46)
-    b.frame((52, 178, 460, 360), (92, 70, 50), 10)
-    b.rect((34, 360, 478, 392), (150, 112, 76))
-    b.shadow((40, 392, 472, 412), 0.45)
-    b.sign(40, 120, "SARI-SARI STORE", (196, 36, 40), (255, 236, 150))
-    b.awning(124, [(236, 188, 40), (206, 50, 44)], 44)
-
-
 def ground_karinderia(b):
     base_floor(b)
     b.rect((40, 190, 472, 482), (64, 46, 34))
@@ -346,6 +330,173 @@ def ground_house(b):
             b.m.ellipse((px - 12, py - 9, px + 12, py + 9), fill=KEEP)
 
 
+def door(b, x0, color, grill=False, panels=3):
+    box = (x0, 150, x0 + 132, 482)
+    b.shadow((x0 - 14, 134, x0 + 146, 150), 0.45)
+    b.rect(box, color)
+    h = 300 // panels
+    for i in range(panels):
+        b.d.rectangle((x0 + 18, 168 + i * h, x0 + 114, 168 + i * h + h - 22), outline=tuple(int(v * 0.7) for v in color), width=7)
+    b.d.ellipse((x0 + 106, 316, x0 + 122, 332), fill=(222, 190, 100))
+    if grill:
+        b.grill((x0 - 6, 150, x0 + 138, 482), (46, 46, 50), 38)
+
+
+def plants(b, xs):
+    for x in xs:
+        b.rect((x - 18, 448, x + 18, 482), (170, 92, 60))
+        for _ in range(14):
+            px, py = x + b.rng.randint(-24, 24), 428 + b.rng.randint(-26, 16)
+            b.d.ellipse((px - 12, py - 9, px + 12, py + 9), fill=(52, b.rng.randint(110, 160), 62))
+            b.m.ellipse((px - 12, py - 9, px + 12, py + 9), fill=KEEP)
+
+
+def ground_gate(b):
+    """A house behind a painted iron gate and a low wall."""
+    base_floor(b)
+    b.window((150, 120, 360, 236), sill=False)
+    b.rect((0, 300, 70, 482), (188, 180, 168), keep=False)
+    b.rect((442, 300, S, 482), (188, 180, 168), keep=False)
+    b.rect((66, 250, 446, 268), (40, 78, 62))
+    b.rect((66, 456, 446, 476), (40, 78, 62))
+    for x in range(78, 446, 30):
+        b.rect((x, 262, x + 9, 462), (46, 92, 72))
+        b.d.polygon([(x - 3, 250), (x + 4, 230), (x + 12, 250)], fill=(200, 170, 80))
+        b.m.polygon([(x - 3, 250), (x + 4, 230), (x + 12, 250)], fill=KEEP)
+    b.rect((250, 250, 262, 476), (30, 56, 46))
+
+
+def ground_porch(b):
+    """A house with a tin porch roof, a bench and louvred windows."""
+    base_floor(b)
+    door(b, 190, (108, 72, 50))
+    for x0 in (34, 372):
+        box = (x0, 196, x0 + 110, 352)
+        b.glass(box)
+        for y in range(200, 350, 20):
+            b.d.polygon([(x0, y), (x0 + 110, y), (x0 + 110, y + 11), (x0, y + 11)], fill=(176, 206, 212))
+        b.frame(box, (96, 120, 100), 8)
+    for i, y in enumerate(range(92, 136, 11)):
+        b.rect((0, y, S, y + 10), (150, 158, 164) if i % 2 else (126, 134, 142))
+    b.shadow((0, 136, S, 170), 0.55)
+    for x in (8, 490):
+        b.rect((x, 136, x + 14, 482), (110, 82, 60))
+    b.rect((30, 424, 160, 440), (140, 100, 64))
+    for x in (40, 142):
+        b.rect((x, 440, x + 10, 482), (110, 78, 50))
+    plants(b, (390, 456))
+
+
+def ground_apartment(b):
+    """Two apartment doors, numbered, with a meter box."""
+    base_floor(b)
+    for x0, color, number in ((60, (58, 96, 128), "1"), (322, (128, 70, 62), "2")):
+        door(b, x0, color, grill=True, panels=2)
+        b.rect((x0 + 50, 96, x0 + 84, 130), (240, 236, 224))
+        b.d.text((x0 + 67, 113), number, font=font(28), fill=(40, 40, 44), anchor="mm")
+    b.window((222, 190, 290, 300), sill=False)
+    b.rect((226, 344, 286, 410), (150, 154, 160))
+    b.d.ellipse((238, 356, 274, 392), fill=(226, 232, 236), outline=(70, 70, 76), width=4)
+
+
+def storefront(b, name, bg, fg=(255, 255, 255), awning=None):
+    base_floor(b)
+    box = (40, 164, 300, 420)
+    b.glass(box, lit=False)
+    b.l.rectangle(box, fill=(150, 128, 92))
+    b.frame(box, (96, 100, 108), 10)
+    door(b, 336, (92, 110, 128), panels=1)
+    b.glass((354, 176, 450, 330), lit=False)
+    b.rect((40, 430, 300, 482), tuple(int(v * 0.8) for v in bg))
+    b.sign(36, 118, name, bg, fg)
+    if awning:
+        b.awning(122, awning, 30)
+
+
+def ground_pharmacy(b):
+    storefront(b, "BOTIKA KALUSUGAN", (24, 120, 96))
+    for y in (236, 310, 384):
+        b.rect((52, y, 288, y + 8), (230, 232, 236))
+        for x in range(60, 270, 34):
+            b.rect((x, y - b.rng.randint(30, 52), x + 24, y), b.rng.choice([(236, 238, 242), (90, 160, 214), (236, 120, 120), (130, 200, 150)]))
+    b.rect((150, 130, 190, 158), (255, 255, 255))
+    b.rect((164, 130, 176, 158), (30, 150, 80))
+    b.rect((150, 138, 190, 150), (30, 150, 80))
+
+
+def ground_barber(b):
+    storefront(b, "GUPITAN NI MANG RUDY", (40, 52, 96), awning=[(214, 50, 50), (240, 240, 236), (50, 90, 170)])
+    for x in (80, 196):                       # barber chairs and mirrors
+        b.rect((x, 196, x + 70, 290), (190, 214, 228))
+        b.rect((x + 8, 336, x + 62, 372), (150, 40, 40))
+        b.rect((x + 28, 372, x + 42, 416), (170, 174, 180))
+    b.rect((306, 190, 326, 360), (240, 240, 240))
+    for i in range(6):
+        y = 196 + i * 28
+        b.d.polygon([(306, y + 14), (326, y), (326, y + 10), (306, y + 24)], fill=(210, 44, 44) if i % 2 else (44, 80, 170))
+
+
+def ground_laundry(b):
+    storefront(b, "LABADA EXPRESS", (30, 140, 190))
+    for x in (52, 136, 220):
+        for y in (210, 316):
+            b.rect((x, y, x + 72, y + 94), (232, 236, 240))
+            b.d.ellipse((x + 12, y + 28, x + 60, y + 76), fill=(70, 110, 140), outline=(150, 160, 170), width=6)
+            b.rect((x + 8, y + 8, x + 40, y + 18), (80, 90, 100))
+
+
+def ground_ukay(b):
+    storefront(b, "UKAY-UKAY", (176, 60, 128), (255, 240, 170))
+    b.rect((46, 200, 294, 208), (120, 120, 126))
+    x = 52
+    while x < 270:
+        c = b.rng.choice([(214, 80, 70), (70, 120, 190), (238, 236, 228), (90, 160, 100), (230, 180, 60), (150, 90, 170)])
+        b.d.polygon([(x + 12, 208), (x, 236), (x + 4, 322), (x + 28, 322), (x + 32, 236), (x + 20, 208)], fill=c)
+        x += 30
+    b.rect((60, 360, 280, 420), (150, 112, 76))
+
+
+def ground_print(b):
+    storefront(b, "PRINT & PHOTOCOPY", (232, 188, 40), (30, 30, 36))
+    b.rect((60, 300, 180, 390), (214, 216, 220))
+    b.rect((72, 282, 168, 302), (120, 126, 134))
+    for i in range(4):
+        b.rect((196 + i * 4, 372 - i * 14, 282 - i * 4, 384 - i * 14), (248, 248, 244))
+    for x, c in ((70, (214, 70, 70)), (130, (70, 130, 200)), (190, (80, 170, 100))):
+        b.rect((x, 190, x + 48, 254), (250, 250, 246))
+        b.rect((x + 8, 200, x + 40, 222), c)
+
+
+def upper_capiz(b):
+    """Old-style sliding window of small capiz squares."""
+    b.grime()
+    b.ledge(0)
+    box = (60, 120, 452, 350)
+    b.shadow((48, 104, 464, 120), 0.4)
+    b.rect(box, (232, 224, 196))
+    for x in range(60, 453, 49):
+        b.rect((x - 2, 120, x + 2, 350), (120, 84, 56))
+    for y in range(120, 351, 46):
+        b.rect((60, y - 2, 452, y + 2), (120, 84, 56))
+    b.rect((252, 120, 260, 350), (104, 70, 46))
+    b.frame(box, (104, 70, 46), 14)
+    b.l.rectangle(box, fill=(120, 96, 60))
+    b.rect((40, 374, 472, 392), (122, 84, 58))
+    b.streaks(60, 450, 394, 14)
+
+
+def upper_plants(b):
+    b.grime()
+    b.ledge(0)
+    b.window((120, 110, 392, 320), grill=False, sill=False)
+    b.rect((90, 346, 422, 396), (150, 84, 58))
+    for _ in range(70):
+        px, py = b.rng.randint(100, 412), b.rng.randint(318, 352)
+        color = b.rng.choice([(58, 130, 62), (80, 156, 74), (70, 120, 52), (220, 70, 110), (240, 150, 60)])
+        b.d.ellipse((px - 13, py - 10, px + 13, py + 10), fill=color)
+        b.m.ellipse((px - 13, py - 10, px + 13, py + 10), fill=KEEP)
+
+
 def church(b):
     b.img.paste((214, 204, 182), (0, 0, S, S))
     b.d = ImageDraw.Draw(b.img)
@@ -365,8 +516,9 @@ def church(b):
     b.streaks(150, 362, 424, 14)
 
 
-UPPER = [upper_home, upper_jalousie, upper_office, upper_balcony]
-GROUND = [ground_sarisari, ground_karinderia, ground_hardware, ground_vulcanizing, ground_bakery, ground_house]
+UPPER = [upper_home, upper_jalousie, upper_office, upper_balcony, upper_capiz, upper_plants]
+GROUND = [ground_house, ground_gate, ground_porch, ground_apartment, ground_karinderia, ground_hardware,
+          ground_vulcanizing, ground_bakery, ground_pharmacy, ground_barber, ground_laundry, ground_ukay, ground_print]
 NAMES = [f.__name__ for f in UPPER + GROUND + [church]]
 
 

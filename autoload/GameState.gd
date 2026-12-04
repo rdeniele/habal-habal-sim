@@ -16,16 +16,34 @@ var motor_color_index: int = 0
 var motor_mode: String = "none"
 var motor_fuel: float = -1.0     # liters, -1 = full tank (used when loading a save)
 var motor_damage: float = 0.0
+## Owned bikes left in the city, including stolen bikes. Tracker coordinates persist.
+var missing_motors: Array = []
 ## Renting: true while you have the rented motor with you. Return it to the shop
 ## (and pay the boundary) at the end of the day; rent again the next morning.
 var rental_out: bool = false
 var debt: int = 0                # unpaid rent (boundary)
+var pending_fines: int = 0       # escaped ticket fines are owed until paid
 var reckless_count: int = 0      # reckless driving offenses (fines go up)
 var tickets: int = 0             # traffic tickets so far
 var rent_unpaid_days: int = 0
 var respect: int = 0
+var style_points: int = 0
+var achievements: Array = []
+## Food and drinks purchased for later use from the motorcycle's rear storage box.
+var motor_storage: Array[Dictionary] = []
+## Parts fitted to the bike you ride now (see config/upgrades.gd).
+var upgrades: Dictionary = {}
+## Story milestone talks already heard, and rides finished before today.
+var story_seen: Array = []
+var total_rides: int = 0
+## Your lot, house, furniture and garage (see config/homes.gd).
+var home: Dictionary = Homes.new_home()
 ## Adopted dogs and cats, waiting outside home: [{"kind": "cat", "seed": 123}]
 var pets: Array = []
+## Regular passengers: {id: {"trust", "rides", "last_day", "story"}} (see Regulars).
+var regulars: Dictionary = {}
+## Riding challenge progress (see Challenges).
+var challenges: Dictionary = {}
 
 # --- Body needs (0-100). Reset each morning after sleeping. ---
 var hunger: float = 80.0   # 100 = full, 0 = starving
@@ -63,13 +81,24 @@ func reset_new_game() -> void:
 	motor_mode = "none"
 	motor_fuel = -1.0
 	motor_damage = 0.0
+	missing_motors = []
 	rental_out = false
 	reckless_count = 0
 	tickets = 0
 	debt = 0
+	pending_fines = 0
 	rent_unpaid_days = 0
 	respect = 0
+	style_points = 0
+	achievements = []
+	motor_storage = []
+	upgrades = {}
+	home = Homes.new_home()
+	story_seen = []
+	total_rides = 0
 	pets = []
+	regulars = {}
+	challenges = {}
 	wake_up_needs()
 	player_name = ""
 	player_female = false
@@ -162,11 +191,18 @@ func get_time_string() -> String:
 
 func to_dict() -> Dictionary:
 	return {
-		"money": money, "day": day, "debt": debt, "rent_unpaid_days": rent_unpaid_days,
+		"money": money, "day": day, "debt": debt, "pending_fines": pending_fines, "rent_unpaid_days": rent_unpaid_days,
 		"current_motor_id": current_motor_id, "motor_color_index": motor_color_index,
 		"motor_mode": motor_mode, "rental_out": rental_out, "motor_fuel": motor_fuel, "motor_damage": motor_damage,
+		"missing_motors": missing_motors.duplicate(true),
 		"respect": respect, "reckless_count": reckless_count, "tickets": tickets, "player_name": player_name, "player_female": player_female, "has_license": has_license,
+		"style_points": style_points, "achievements": achievements.duplicate(), "motor_storage": motor_storage.duplicate(true),
 		"story_done": story_done, "ratings": ratings.duplicate(), "pets": pets.duplicate(true),
+		"regulars": regulars.duplicate(true),
+		"challenges": challenges.duplicate(),
+		"upgrades": upgrades.duplicate(),
+		"home": home.duplicate(true),
+		"story_seen": story_seen.duplicate(), "total_rides": total_rides,
 	}
 
 
@@ -175,6 +211,7 @@ func from_dict(d: Dictionary) -> void:
 	money = int(d.get("money", money))
 	day = int(d.get("day", day))
 	debt = int(d.get("debt", 0))
+	pending_fines = int(d.get("pending_fines", 0))
 	rent_unpaid_days = int(d.get("rent_unpaid_days", 0))
 	current_motor_id = str(d.get("current_motor_id", current_motor_id))
 	motor_color_index = int(d.get("motor_color_index", 0))
@@ -182,7 +219,13 @@ func from_dict(d: Dictionary) -> void:
 	rental_out = bool(d.get("rental_out", false))
 	motor_fuel = float(d.get("motor_fuel", -1.0))
 	motor_damage = float(d.get("motor_damage", 0.0))
+	missing_motors = d.get("missing_motors", []).duplicate(true)
 	respect = int(d.get("respect", 0))
+	style_points = int(d.get("style_points", 0))
+	achievements = d.get("achievements", []).duplicate()
+	motor_storage.clear()
+	for item: Dictionary in d.get("motor_storage", []):
+		motor_storage.append(item.duplicate(true))
 	reckless_count = int(d.get("reckless_count", 0))
 	tickets = int(d.get("tickets", 0))
 	player_name = str(d.get("player_name", ""))
@@ -191,6 +234,22 @@ func from_dict(d: Dictionary) -> void:
 	story_done = bool(d.get("story_done", false))
 	for p in d.get("pets", []):
 		pets.append({"kind": str(p["kind"]), "seed": int(p["seed"])})
+	var saved_regulars: Dictionary = d.get("regulars", {})
+	for id: String in saved_regulars:
+		var entry := {}
+		for key: String in saved_regulars[id]:
+			entry[key] = int(saved_regulars[id][key])
+		regulars[id] = entry
+	var saved_challenges: Dictionary = d.get("challenges", {})
+	for key: String in saved_challenges:
+		challenges[key] = int(saved_challenges[key])
+	var saved_upgrades: Dictionary = d.get("upgrades", {})
+	for key: String in saved_upgrades:
+		upgrades[key] = int(saved_upgrades[key])
+	home.merge(d.get("home", {}).duplicate(true), true)
+	home["step"] = int(home["step"])
+	story_seen = d.get("story_seen", []).duplicate()
+	total_rides = int(d.get("total_rides", 0))
 	ratings.clear()
 	for r in d.get("ratings", [5, 5, 5, 5, 5]):
 		ratings.append(int(r))

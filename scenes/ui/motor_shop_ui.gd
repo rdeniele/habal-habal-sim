@@ -7,6 +7,7 @@ signal purchase(motor_id: String, color_index: int, mode: String)   # mode: "buy
 signal repair_pressed
 signal return_pressed   # give back today's rental and pay the boundary
 signal sell_pressed
+signal upgrade_pressed(part_id: String, level: int)
 signal closed
 
 const INK := Color("#1d2733")
@@ -19,6 +20,8 @@ var _wallet: Label
 var _footer: HBoxContainer
 var _subtitle: Label
 var _color_choice: Dictionary = {}   # motor id -> chosen color index
+var show_upgrades := false           # which tab is open
+var _tabs: HBoxContainer
 
 
 func _ready() -> void:
@@ -49,6 +52,10 @@ func _ready() -> void:
 	head.add_child(spacer)
 	_wallet = _label(head, "", 24, Color("#e0a800"))
 	_wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	_tabs = HBoxContainer.new()
+	_tabs.add_theme_constant_override("separation", 8)
+	col.add_child(_tabs)
 
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 430)
@@ -104,8 +111,25 @@ func _rebuild() -> void:
 	if mode == "own":
 		trade_in = int(int(Motors.get_motor(current_id)["price"]) * Economy.SELL_BACK_RATIO)
 
-	for m: Dictionary in Motors.LIST:
-		_rows.add_child(_make_row(m, money, mode, current_id, trade_in))
+	for c in _tabs.get_children():
+		_tabs.remove_child(c)
+		c.queue_free()
+	if tutorial:
+		show_upgrades = false
+	else:
+		for tab: Array in [["Motors", false], ["Upgrades", true]]:
+			var b := _button(_tabs, str(tab[0]), TEAL if show_upgrades == tab[1] else Color("#9aa5b1"))
+			b.custom_minimum_size.x = 140
+			var upgrades_tab: bool = tab[1]
+			b.pressed.connect(func() -> void:
+				show_upgrades = upgrades_tab
+				_rebuild())
+	if show_upgrades:
+		_subtitle.text = "Parts go on your own motor and stay with it. Selling the motor sells them too."
+		_build_upgrades(money, mode)
+	else:
+		for m: Dictionary in Motors.LIST:
+			_rows.add_child(_make_row(m, money, mode, current_id, trade_in))
 
 	# Footer: return rental / repair / sell / close
 	if mode == "rent" and rental_out:
@@ -199,7 +223,10 @@ func _make_row(m: Dictionary, money: int, mode: String, current_id: String, trad
 	var net := price - trade_in if mode == "own" else price
 	var buy_text := "Buy %s" % Economy.format_peso(price)
 	if mode == "own" and not owns_this:
-		buy_text = "Buy %s (trade-in)" % Economy.format_peso(net)
+		if net >= 0:
+			buy_text = "Buy %s (trade-in)" % Economy.format_peso(net)
+		else:   # the old motor is worth more than this one
+			buy_text = "Swap, get %s back" % Economy.format_peso(-net)
 	var buy := _button(buy_col, buy_text, Color("#2ecc71"))
 	buy.custom_minimum_size.x = 210
 	buy.disabled = owns_this or net > money
@@ -210,6 +237,44 @@ func _make_row(m: Dictionary, money: int, mode: String, current_id: String, trad
 		rent.text = "Return rental first"
 	rent.pressed.connect(func() -> void: purchase.emit(id, chosen, "rent"))
 	return card
+
+
+func _build_upgrades(money: int, mode: String) -> void:
+	var blocked := ""
+	if mode != "own":
+		blocked = "Buy a motor first. Rented motors can't be upgraded."
+	elif not bool(_ctx.get("motor_near", false)):
+		blocked = "Bring your motor to the shop to upgrade it."
+	if blocked != "":
+		_label(_rows, blocked, 15, Color("#c0392b"))
+	var fitted: Dictionary = _ctx.get("upgrades", {})
+	for part: Dictionary in Upgrades.LIST:
+		var id: String = part["id"]
+		var level := int(fitted.get(id, 0))
+		var any_order: bool = id in Upgrades.REPAINT_ONLY
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _box(Color.WHITE, 14, 12))
+		_rows.add_child(card)
+		var col := VBoxContainer.new()
+		card.add_child(col)
+		_label(col, str(part["name"]), 18, INK)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 8)
+		col.add_child(flow)
+		var options: Array = part["options"]
+		for i in options.size():
+			var option: Dictionary = options[i]
+			var price: int = option["price"]
+			var text := "%s  %s" % [option["name"], Economy.format_peso(price)]
+			if option.has("info"):
+				text += "  (%s)" % option["info"]
+			var owned := level == i + 1 if any_order else level >= i + 1
+			if owned:
+				text = "%s  ✔ fitted" % option["name"]
+			var buy := _button(flow, text, Color(str(option["color"])).darkened(0.25) if option.has("color") else Color("#2ecc71"))
+			buy.disabled = owned or blocked != "" or price > money
+			var next := i + 1
+			buy.pressed.connect(func() -> void: upgrade_pressed.emit(id, next))
 
 
 ## Turns a stat into 1-5 stars text between lo and hi.

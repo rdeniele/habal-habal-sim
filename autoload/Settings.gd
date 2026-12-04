@@ -10,7 +10,7 @@ const PATH := "user://settings.cfg"
 const RESOLUTIONS := ["1280x720", "1600x900", "1920x1080"]
 const FPS_LIMITS := [0, 30, 60, 120]          # 0 = unlimited
 const GRAPHICS := ["low", "medium", "high"]
-const LANGUAGES := {"mixed": "Mixed", "hil": "Hiligaynon", "ceb": "Bisaya", "tl": "Tagalog", "en": "English"}
+const LANGUAGES := {"hil": "Hiligaynon"}
 const DEFAULT_MOUSE := 0.0025
 ## Day length: in-game minutes per real second. Normal = 7 AM to 11 PM in about 16 minutes.
 const DAY_LENGTHS := {"short": 2.0, "normal": 1.0, "long": 0.5}
@@ -31,7 +31,7 @@ var mouse_sensitivity := DEFAULT_MOUSE
 var invert_y := false
 var camera_view := 3          # 0 normal, 1 far, 2 close, 3 first person (default)
 # Gameplay
-var passenger_language := "mixed"
+var passenger_language := "hil"
 var day_length := "normal"
 
 
@@ -147,7 +147,7 @@ func load_settings() -> void:
 	if not GRAPHICS.has(graphics):
 		graphics = "medium"
 	if not LANGUAGES.has(passenger_language):
-		passenger_language = "mixed"
+		passenger_language = "hil"
 
 
 # --- Audio buses -------------------------------------------------------------

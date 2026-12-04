@@ -1,11 +1,11 @@
 class_name HUD
 extends CanvasLayer
-## On-screen info: wallet, day/time, speedometer, fuel, health, prompts, toasts, help.
+## On-screen info: wallet, day/time, health, prompts, toasts, help.
 ## Built in code so it's easy to read. Layout:
 ##   top-left: wallet + day/time        top-right: controls help (F1)
 ##   top-center: GPS arrow to pickup/drop-off
 ##   center:   toast messages          right: Sakay phone (slides in)
-##   bottom:   passenger speech, interaction prompt, health (left), speedometer + fuel (right)
+##   bottom:   passenger speech, interaction prompt, health (left), riding warnings (right). Speed and fuel are on the motor itself.
 
 const PANEL_BG := Color(0.07, 0.09, 0.13, 0.72)
 const ACCENT := Color("#14a39a")   # Sakay teal
@@ -15,7 +15,7 @@ const HELP_TEXT := """CONTROLS
 On foot
   WASD  walk      Shift  run
   Ctrl (hold)  crouch / sneak
-  E  lift or pet a dog / cat
+  E  feed a stray, pet it, then carry it
   1  adopt    2  put down
   Mouse  look     F  get on motor
   E  interact
@@ -25,9 +25,10 @@ On motor
   H  horn         F  get off (when stopped)
   E  refuel (stop at a gas pump)
 Sakay app
+  1 / 2  reply to a passenger
   Tab  phone      1 / 2  accept / decline
 Map & needs
-  M  full map (click: pin a place, right click: remove)
+  Tab > Maps  city map
   E  buy food at sari-sari
   Stand still on foot to rest (energy)
 Fight
@@ -49,23 +50,29 @@ var _prompt_panel: PanelContainer
 var _help_panel: PanelContainer
 var _help_hint: PanelContainer
 var _vehicle_panel: PanelContainer
-var _speed_label: Label
-var _motor_label: Label
 var _status_label: Label
 var _light_label: Label
+var _style_label: Label
+var _style_time := 0.0
 var _health_panel: PanelContainer
 var _health_bar: ProgressBar
 var _food_bar: ProgressBar
 var _water_bar: ProgressBar
 var _energy_bar: ProgressBar
-var _gas_bar: ProgressBar
-var _gas_row: Control
-var _gas_text: Label
 var _resting_label: Label
 var _full_map_layer: ColorRect
 
 var minimap: Minimap
 var full_map: Minimap
+var mount_map: Minimap            # the map on the phone in the motor's holder
+var _mount_view: SubViewport
+var _mount_label: Label
+var _mount_active := false
+var phone_hit: Callable              # screen point -> spot (0..1) on the holder's screen, or null
+var phone_touch := Vector2(0.5, 0.7) # where your finger is on it
+var tap_time := -1000
+var _hand_back: PhoneHand
+var _hand_front: PhoneHand
 var food_menu: FoodMenu
 var _toast_time := 0.0
 var _nav_panel: PanelContainer
@@ -73,6 +80,9 @@ var _nav_arrow: NavArrow
 var _nav_label: Label
 var _dialog_panel: PanelContainer
 var _dialog_label: RichTextLabel
+var _reply_label: Label
+var _replies := PackedStringArray()
+signal passenger_reply_selected(index: int)
 var _dialog_time := 0.0
 
 var _objective_panel: PanelContainer
@@ -98,6 +108,7 @@ var refuel_menu: RefuelMenu
 var dialog_box: DialogBox
 var license_card: LicenseCard
 var shop: MotorShopUI
+var home_menu: HomeMenu
 var end_of_day: EndOfDayScreen
 var pause_menu: PauseMenu
 
@@ -177,7 +188,12 @@ func _ready() -> void:
 	_dialog_label.scroll_active = false
 	_dialog_label.custom_minimum_size = Vector2(520, 0)
 	_dialog_label.add_theme_font_size_override("normal_font_size", 19)
-	_dialog_panel.add_child(_dialog_label)
+	var speech := VBoxContainer.new()
+	_dialog_panel.add_child(speech)
+	speech.add_child(_dialog_label)
+	_reply_label = _label(speech, "", 16, Color("#bfeee5"))
+	_reply_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reply_label.hide()
 	_dialog_panel.visible = false
 
 	# --- Prompt ---
@@ -197,6 +213,7 @@ func _ready() -> void:
 	minimap.custom_minimum_size = Vector2(200, 200)
 	minimap.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(minimap)
+	minimap.visible = false   # no always-on map: open your phone to look
 
 	# Body needs: health, food, water, energy
 	_health_panel = _panel(bottom)
@@ -209,9 +226,6 @@ func _ready() -> void:
 	_water_bar = _need_bar(hb, "WATER", Color("#4cc9f0"))
 	_energy_bar = _need_bar(hb, "ENERGY", Color("#ffd166"))
 	# your motor's gas, visible on foot too
-	_gas_bar = _need_bar(hb, "GAS", ACCENT)
-	_gas_row = _gas_bar.get_parent() as Control
-	_gas_text = _label(hb, "", 12, Color(0.85, 0.9, 0.95))
 	_resting_label = _label(hb, "Resting...  (energy coming back)", 12, Color("#b8f2e6"))
 	_resting_label.visible = false
 
@@ -221,15 +235,11 @@ func _ready() -> void:
 	_vehicle_panel.size_flags_vertical = Control.SIZE_SHRINK_END
 	var vb := VBoxContainer.new()
 	_vehicle_panel.add_child(vb)
-	_motor_label = _label(vb, "Motor", 14, Color(0.8, 0.85, 0.9))
-	var speed_row := HBoxContainer.new()
-	vb.add_child(speed_row)
-	_speed_label = _label(speed_row, "0", 44, Color.WHITE)
-	var unit := _label(speed_row, " km/h", 18, Color(0.8, 0.85, 0.9))
-	unit.size_flags_vertical = Control.SIZE_SHRINK_END
 	_status_label = _label(vb, "", 13, Color("#ffb4a2"))
 	_light_label = _label(vb, "", 15, Color.WHITE)
 	_light_label.visible = false
+	_style_label = _label(vb, "", 14, Color("#ffd166"))
+	_style_label.visible = false
 
 	# --- GPS (top center, separate layer so it stays centered) ---
 	var top_center := CenterContainer.new()
@@ -314,12 +324,19 @@ func _ready() -> void:
 	_ignore_mouse(help_box)
 
 	# --- Interactive UI (these DO take mouse clicks) ---
+	_hand_back = PhoneHand.new()
+	add_child(_hand_back)
 	phone = Phone.new()
 	add_child(phone)
+	_hand_front = PhoneHand.new()
+	_hand_front.front = true
+	add_child(_hand_front)
+	_build_mount_screen()
 	refuel_menu = RefuelMenu.new()
 	add_child(refuel_menu)
 	food_menu = FoodMenu.new()
 	add_child(food_menu)
+	phone.big_map_pressed.connect(toggle_full_map)
 
 	# Full-screen map (M)
 	_full_map_layer = ColorRect.new()
@@ -338,6 +355,8 @@ func _ready() -> void:
 	map_center.add_child(full_map)
 	shop = MotorShopUI.new()
 	add_child(shop)
+	home_menu = HomeMenu.new()
+	add_child(home_menu)
 	dialog_box = DialogBox.new()
 	add_child(dialog_box)
 	license_card = LicenseCard.new()
@@ -367,6 +386,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _style_time > 0.0:
+		_style_time = maxf(0.0, _style_time - delta)
+		_style_label.modulate.a = clampf(_style_time / 0.6, 0.0, 1.0)
+		_style_label.visible = _style_time > 0.0
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast_label.modulate.a = clampf(_toast_time / 0.5, 0.0, 1.0)   # fade out at the end
@@ -379,6 +402,11 @@ func _process(delta: float) -> void:
 		_dialog_panel.visible = _dialog_time > 0.0
 	# The phone slides over the help panel, so hide help while the phone is out.
 	_help_panel.get_parent().visible = not phone.is_open
+	# nothing floats over the holder while you're using it
+	var looking := phone.docked and phone.is_open and phone.has_mouse
+	_prompt_panel.modulate.a = 0.0 if looking else 1.0
+	if _nav_panel != null:
+		_nav_panel.modulate.a = 0.0 if looking else 1.0
 
 
 # --- Public API (called by the game) -----------------------------------------
@@ -391,6 +419,9 @@ func set_money(amount: int) -> void:
 
 func set_clock(day: int, time_text: String) -> void:
 	_clock_label.text = "Day %d · %s" % [day, time_text]
+	phone.set_clock(day, time_text)
+	if _nav_panel == null or not _nav_panel.visible:
+		_mount_label.text = time_text
 
 
 func set_prompt(text: String) -> void:
@@ -404,10 +435,26 @@ func show_toast(text: String, seconds: float = 3.0) -> void:
 	_toast_label.modulate.a = 1.0
 
 
+func show_style_score(jump_points: int, total_points: int) -> void:
+	_style_label.text = "STYLE +%d   TOTAL %d" % [jump_points, total_points]
+	_style_label.visible = true
+	_style_label.modulate.a = 1.0
+	_style_time = 4.0
+
+
+## Same spot as the stunt score, for the ride's challenge results.
+func show_style_note(text: String) -> void:
+	_style_label.text = text
+	_style_label.visible = true
+	_style_label.modulate.a = 1.0
+	_style_time = 4.0
+
+
 ## GPS arrow + text. `angle` = radians, 0 = straight ahead, positive = to the left.
 func set_nav(text: String, color: Color, angle: float) -> void:
 	_nav_panel.visible = true
 	_nav_label.text = text
+	_mount_label.text = text.replace("   ", "\n")
 	_nav_arrow.color = color
 	_nav_arrow.rotation = -angle
 	_nav_arrow.queue_redraw()
@@ -418,10 +465,29 @@ func hide_nav() -> void:
 
 
 ## Passenger (or anyone) says something at the bottom of the screen.
-func show_dialog(speaker: String, text: String, seconds: float = 4.5) -> void:
+func show_dialog(speaker: String, text: String, seconds: float = 4.5, replies := PackedStringArray()) -> void:
+	clear_replies()
+	if replies.size() == 2:
+		_replies = replies
+		_reply_label.text = "[1 / D-pad ↑]  %s\n[2 / D-pad ↓]  %s" % [replies[0], replies[1]]
+		_reply_label.show()
 	_dialog_label.text = "[color=#7fe3d9][b]%s:[/b][/color]  %s" % [speaker, text]
 	_dialog_panel.visible = true
 	_dialog_time = seconds
+
+
+func clear_replies() -> void:
+	_replies = PackedStringArray()
+	_reply_label.hide()
+
+
+func choose_reply(index: int) -> bool:
+	if not _dialog_panel.visible or _dialog_time <= 0.0 or index < 0 or index >= _replies.size():
+		return false
+	var line := _replies[index]
+	show_dialog("Ikaw", line)
+	passenger_reply_selected.emit(index)
+	return true
 
 
 ## Story objective in the top-left. Empty text hides it.
@@ -463,7 +529,7 @@ func show_caption(text: String) -> void:
 
 ## True when any clickable/blocking UI is open.
 func is_menu_open() -> bool:
-	return dialog_box.is_open or license_card.visible or shop.visible or refuel_menu.visible or food_menu.visible \
+	return dialog_box.is_open or license_card.visible or shop.visible or home_menu.visible or refuel_menu.visible or food_menu.visible \
 		or end_of_day.visible or pause_menu.visible or (phone.is_open and phone.has_mouse) or _full_map_layer.visible
 
 
@@ -498,13 +564,8 @@ func toggle_help() -> void:
 	_help_hint.visible = not _help_panel.visible
 
 
-## (Gas is shown by update_gas() in the health panel.)
-func update_vehicle(is_shown: bool, speed_kmh: float, fuel_ratio: float, motor_name: String, damage: float) -> void:
-	_vehicle_panel.visible = is_shown
-	if not is_shown:
-		return
-	_speed_label.text = str(int(round(speed_kmh)))
-	_motor_label.text = motor_name.to_upper()
+## Riding warnings only: speed and fuel are read from the motorcycle's own dashboard.
+func update_vehicle(is_shown: bool, fuel_ratio: float, damage: float) -> void:
 	var status := ""
 	if fuel_ratio <= 0.0:
 		status = "WALA NA GASOLINA! Tulod anay! (Out of gas: push it)"
@@ -512,22 +573,11 @@ func update_vehicle(is_shown: bool, speed_kmh: float, fuel_ratio: float, motor_n
 		status = "Damage %d%%" % int(damage)
 	_status_label.text = status
 	_status_label.visible = status != ""
-
-
-## The gas bar in the health panel: shown whenever you have a motor.
-func update_gas(has_motor: bool, ratio: float, liters: float, tank: float, range_km: float) -> void:
-	_gas_row.visible = has_motor
-	_gas_text.visible = has_motor
-	if not has_motor:
-		return
-	_gas_bar.value = ratio * 100.0
-	var low := ratio < 0.2
-	_gas_bar.modulate = Color(1.0, 0.45, 0.5) if low else Color.WHITE
-	_gas_text.text = "%.1f / %.1f L  ·  %.1f km left%s" % [liters, tank, range_km, "  ·  LOW!" if low else ""]
+	_vehicle_panel.visible = is_shown and (_status_label.visible or _light_label.visible or _style_label.visible)
 
 
 ## Health / food / water / energy bars (all 0..1).
-## "LIGHT AHEAD: RED 12s" on the speedometer while riding toward a traffic light.
+## "LIGHT AHEAD: RED 12s" at the bottom right while riding toward a traffic light.
 func set_light_ahead(info: Dictionary) -> void:
 	_light_label.visible = not info.is_empty()
 	if info.is_empty():
@@ -545,37 +595,160 @@ func update_needs(health: float, food: float, water: float, energy: float, resti
 	_resting_label.visible = resting and energy < 0.99
 
 
-## Feed the minimap + full map. Called every frame by the game.
+# --- The phone in the holder on the motor ----------------------------------------
+
+## What the mounted phone shows (drawn off screen, then put on the 3D phone).
+## How the phone is shown: held in your hand on foot, or in the motor's holder while riding
+## (then it's drawn on the holder itself, never as a pop-up on your screen).
+func set_phone_pose(riding: bool, shown: bool) -> void:
+	phone.set_docked(riding, _mount_view, self, _hand_back.get_index() + 1)
+	if not riding:
+		phone.set_side_gap(150.0)   # room for the thumb
+	var on := not riding and shown and phone.is_open
+	for hand: PhoneHand in [_hand_back, _hand_front]:
+		hand.visible = on
+		if on:   # it follows the phone as it slides in
+			hand.follow(phone.get_global_rect())
+
+
+## Mouse clicks on the holder's screen go to the phone drawn on it.
+func _input(event: InputEvent) -> void:
+	if phone == null or not phone.docked or not phone.is_open or _full_map_layer.visible \
+			or not (event is InputEventMouse):
+		return
+	var button := event as InputEventMouseButton
+	var wheel := button != null and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+	if not phone.has_mouse:
+		if wheel and button.pressed:   # a quick look: the wheel scrolls it
+			phone.scroll_by(Phone.SCROLL_STEP if button.button_index == MOUSE_BUTTON_WHEEL_DOWN else -Phone.SCROLL_STEP)
+			get_viewport().set_input_as_handled()
+		return
+	var uv: Variant = phone_hit.call((event as InputEventMouse).position) if phone_hit.is_valid() else null
+	if uv == null:
+		return
+	phone_touch = uv
+	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+		tap_time = Time.get_ticks_msec()
+	var copy := event.duplicate() as InputEventMouse
+	copy.position = (uv as Vector2) * Vector2(_mount_view.size)
+	copy.global_position = copy.position
+	_mount_view.push_input(copy, true)
+	get_viewport().set_input_as_handled()
+
+
+func mount_texture() -> Texture2D:
+	return _mount_view.get_texture()
+
+
+func _build_mount_screen() -> void:
+	_mount_view = SubViewport.new()
+	_mount_view.size = Vector2i(320, 620)
+	_mount_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_mount_view)
+	var back := ColorRect.new()
+	back.color = Color("#0c1116")
+	back.size = Vector2(240, 465)
+	back.scale = Vector2.ONE * (4.0 / 3.0)
+	_mount_view.add_child(back)
+	var banner := ColorRect.new()
+	banner.color = Color("#2b2f36")
+	banner.position = Vector2(6, 30)
+	banner.size = Vector2(228, 66)
+	back.add_child(banner)
+	var island := Panel.new()   # the camera cut-out at the top of the screen
+	var round_box := StyleBoxFlat.new()
+	round_box.bg_color = Color.BLACK
+	round_box.set_corner_radius_all(10)
+	island.add_theme_stylebox_override("panel", round_box)
+	island.position = Vector2(85, 5)
+	island.size = Vector2(70, 20)
+	back.add_child(island)
+	_mount_label = _label(back, "", 22, Color.WHITE)
+	_mount_label.position = Vector2(10, 33)
+	_mount_label.size = Vector2(220, 60)
+	_mount_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mount_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mount_label.clip_text = true
+	_mount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mount_map = Minimap.new()
+	mount_map.position = Vector2(4, 100)
+	mount_map.size = Vector2(232, 361)
+	mount_map.meters_across = 200.0
+	back.add_child(mount_map)
+
+
+## `riding`: the phone in the motor's holder is live.
+func set_mounted_phone(riding: bool) -> void:
+	if riding != _mount_active:
+		_mount_active = riding
+		_mount_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if riding else SubViewport.UPDATE_DISABLED
+
+
+func _maps() -> Array[Minimap]:
+	return [minimap, full_map, phone.map, phone.ride_map, mount_map]
+
+
+# --- The phone in the holder on the motor ----------------------------------------
+
+## What the mounted phone shows (drawn off screen, then put on the 3D phone).
+## `on_ride`: a booking is running, so the route belongs to the Sakay app's map and the
+## Maps app (free riding) stays without it. The phone in the holder shows whatever is live.
 func update_map(center: Vector3, view_yaw: float, facing_yaw: float, route: PackedVector3Array,
-		has_target: bool, target: Vector3, target_color: Color) -> void:
-	for m: Minimap in [minimap, full_map]:
+		has_target: bool, target: Vector3, target_color: Color, on_ride: bool = false) -> void:
+	for m: Minimap in _maps():
+		var routed := has_target and not (on_ride and m == phone.map)
 		m.center = center
 		m.view_yaw = view_yaw
 		m.facing_yaw = facing_yaw
-		m.route = route
-		m.has_target = has_target
+		m.route = route if routed else PackedVector3Array()
+		m.has_target = routed
 		m.target = target
 		m.target_color = target_color
-	minimap.refresh()
+	phone.set_ride_map(on_ride)
+	if phone.is_open and phone.app == "maps":
+		phone.map.refresh()
+	if phone.is_open and phone.app == "sakay" and on_ride:
+		phone.ride_map.refresh()
+	if _mount_active:
+		mount_map.refresh()
 	if _full_map_layer.visible:
 		full_map.refresh()
 
 
+## Where your parked motor is (both maps).
+func set_map_motor(on: bool, pos: Vector3) -> void:
+	for m: Minimap in _maps():
+		m.has_motor = on
+		m.motor_pos = pos
+
+
 ## Your map pin (both maps) and nearby traffic enforcers (minimap).
 func set_map_pin(on: bool, pos: Vector3) -> void:
-	for m: Minimap in [minimap, full_map]:
+	for m: Minimap in _maps():
 		m.has_pin = on
 		m.pin = pos
 
 
 func set_map_enforcers(positions: PackedVector3Array) -> void:
-	minimap.enforcers = positions
+	for m: Minimap in [minimap, phone.map, phone.ride_map, mount_map]:
+		m.enforcers = positions
+
+
+## Today's flood / roadworks / traffic areas.
+func set_map_zones(zones: Array[Dictionary], color: Color) -> void:
+	for m: Minimap in _maps():
+		m.zones = zones
+		m.zone_color = color
+		m.refresh()
 
 
 func set_map_world(world: GameWorld) -> void:
 	minimap.world = world
 	full_map.world = world
-	full_map._pack_full_map()   # pack the whole city's roads now (while loading), not on the first M press
+	phone.map.world = world
+	phone.ride_map.world = world
+	mount_map.world = world
+	full_map._pack_full_map()   # pack the whole city's roads now (while loading), not when the map first opens
 
 
 func toggle_full_map() -> void:

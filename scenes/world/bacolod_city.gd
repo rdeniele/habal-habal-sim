@@ -54,6 +54,7 @@ var _mat_ground: StandardMaterial3D
 var _mat_water: StandardMaterial3D
 var _mat_flat: StandardMaterial3D
 var _mat_lamp: StandardMaterial3D
+var _billboards: Billboards
 var _pole_mesh: Mesh
 var _lamp_mesh: Mesh
 var _trunk_mesh: Mesh
@@ -79,6 +80,8 @@ func _ready() -> void:
 
 	build_environment(0.0022)
 	_make_materials()
+	_billboards = Billboards.new()
+	add_child(_billboards)
 	_load_graph()
 	_load_places()
 	_build_ground()
@@ -314,8 +317,43 @@ func _load_places() -> void:
 			if not _stalls_by_chunk.has(key):
 				_stalls_by_chunk[key] = []
 			(_stalls_by_chunk[key] as Array).append(s)
+	_pick_seven_stores()
 	for lm: Dictionary in meta.get("landmarks", []):
 		landmarks.append(lm)
+		var mall_id := str(lm.get("id", ""))
+		if mall_id in ["sm", "ayala"]:
+			var center := Vector3(float(lm["x"]), 0.0, float(lm["z"]))
+			var road_point := road_graph.nearest_road_point(center)
+			var front := (center - road_point).normalized()
+			if front.length_squared() < 0.01:
+				front = Vector3.FORWARD
+			var door := road_point + front * 6.0
+			places.append({"id": "mall_sm" if mall_id == "sm" else "mall_ayala", "type": "mall",
+				"name": str(lm["name"]), "door": door, "front": front})
+
+
+## About one in five of the generated stores is a 6/Seven, and always the one nearest home.
+func _pick_seven_stores() -> void:
+	var home := Vector3.ZERO
+	for place in places:
+		if place["type"] == "home":
+			home = place["door"]
+	var nearest: Dictionary = {}
+	var nearest_d := INF
+	var chosen: Array = []
+	for list: Array in _stalls_by_chunk.values():
+		for s: Dictionary in list:
+			var pos := Vector3(float(s["x"]), 0, float(s["z"]))
+			if posmod(hash(Vector2i(roundi(pos.x), roundi(pos.z))), 5) == 0:
+				chosen.append(s)
+			if pos.distance_squared_to(home) < nearest_d:
+				nearest_d = pos.distance_squared_to(home)
+				nearest = s
+	if not nearest.is_empty() and not chosen.has(nearest):
+		chosen.append(nearest)
+	for s: Dictionary in chosen:
+		s["seven"] = true
+		seven_stores.append(Vector3(float(s["x"]), 0, float(s["z"])))
 
 
 # --- Materials & shared meshes --------------------------------------------------------
@@ -485,7 +523,7 @@ func _prepare_chunk(key: String) -> Dictionary:
 		"side": MeshBuilder.new(), "road": MeshBuilder.new(), "paint": MeshBuilder.new(),
 		"area": MeshBuilder.new(), "wall": MeshBuilder.new(), "roof": MeshBuilder.new(),
 		"faces": PackedVector3Array(), "posts": [] as Array[Transform3D], "lamps": [] as Array[Transform3D],
-		"wires": [] as Array[Transform3D], "trees": [] as Array[Transform3D],
+		"wires": [] as Array[Transform3D], "trees": [] as Array[Transform3D], "billboards": [] as Array[Dictionary],
 	}
 	# Roads: sidewalk band underneath, asphalt on top, dashed center lines on big roads
 	for r: Dictionary in data.get("roads", []):
@@ -512,6 +550,7 @@ func _prepare_chunk(key: String) -> Dictionary:
 	for bd: Dictionary in data.get("buildings", []):
 		_add_building(bd, out["wall"], out["roof"], faces)
 	out["faces"] = faces
+	out["billboards"] = Billboards.plan(self, key, data)
 	return out
 
 
@@ -565,6 +604,8 @@ func _finish_chunk(key: String, d: Dictionary) -> Node3D:
 	rng.seed = hash(key) + 1
 	for st: Dictionary in _stalls_by_chunk.get(key, []):
 		_add_stall_prop(root, st, rng)
+	for bb: Dictionary in d["billboards"]:
+		_billboards.build(root, bb)
 	return root
 
 
@@ -683,7 +724,7 @@ func _scatter_trees(poly: PackedVector2Array, rng: RandomNumberGenerator, out: A
 		if count <= 0:
 			break
 		var p := Vector2(rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y))
-		if Geometry2D.is_point_in_polygon(p, poly):
+		if Geometry2D.is_point_in_polygon(p, poly) and _post_clear_of_roads(p):
 			var s := rng.randf_range(0.8, 1.3)
 			out.append(Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(p.x, 1.2 * s, p.y)))
 			count -= 1
@@ -760,6 +801,9 @@ func _add_stall_prop(root: Node3D, s: Dictionary, rng: RandomNumberGenerator) ->
 	var lot := Node3D.new()
 	lot.transform = _lot_transform(pos - front * 1.0, front)
 	root.add_child(lot)
+	if s.get("seven", false):
+		_build_seven(lot)
+		return
 	var awning := Color(["#e63946", "#2a9d8f", "#f4a261", "#3a86ff", "#ffbe0b"][rng.randi() % 5])
 	LowPoly.box(lot, Vector3(2.4, 1.0, 0.9), Color("#5a4632"), Vector3(0, 0.5, 0.6))        # counter
 	var aw := LowPoly.box(lot, Vector3(2.8, 0.08, 1.4), awning, Vector3(0, 2.4, 0.1))       # awning
@@ -767,6 +811,36 @@ func _add_stall_prop(root: Node3D, s: Dictionary, rng: RandomNumberGenerator) ->
 	LowPoly.box(lot, Vector3(0.1, 2.4, 0.1), Color("#6b5b4b"), Vector3(-1.3, 1.2, -0.5))
 	LowPoly.box(lot, Vector3(0.1, 2.4, 0.1), Color("#6b5b4b"), Vector3(1.3, 1.2, -0.5))
 	LowPoly.box(lot, Vector3(1.8, 0.5, 0.06), Color("#d62828"), Vector3(0, 2.85, -0.3))     # sign
+	var sign := LowPoly.label(lot, "SARI-SARI STORE\nBakal diri (Buy here)", Vector3(0, 3.45, -0.3), 0.3)
+	sign.modulate = Color("#ffe066")
+	sign.visibility_range_end = 60.0
+	MeshMerger.merge(lot, [], 250.0)
+
+
+## A 6/Seven convenience store (a made-up brand in its own purple and yellow): glass front,
+## lit sign, shelves inside. You buy from it like from any sari-sari store.
+func _build_seven(lot: Node3D) -> void:
+	var purple := Color("#4b2a8a")
+	var yellow := Color("#ffd23f")
+	var white := Color("#f4f1ea")
+	LowPoly.box(lot, Vector3(3.4, 2.9, 1.2), white, Vector3(0, 1.45, 0.9))            # the shop
+	LowPoly.box(lot, Vector3(3.55, 0.12, 1.45), purple, Vector3(0, 2.96, 0.85))       # roof
+	LowPoly.box(lot, Vector3(3.45, 0.68, 0.14), purple, Vector3(0, 2.5, 0.26))        # sign band
+	LowPoly.box(lot, Vector3(3.45, 0.09, 0.16), yellow, Vector3(0, 2.13, 0.25))
+	LowPoly.box(lot, Vector3(2.0, 1.8, 0.06), Color("#9fd4e8"), Vector3(-0.55, 1.1, 0.29))   # window
+	for row in 3:   # goods on the shelves behind the glass
+		for i in 8:
+			var item := Color(["#e63946", "#2a9d8f", "#ffbe0b", "#3a86ff", "#f4f1de"][(row * 3 + i) % 5])
+			LowPoly.box(lot, Vector3(0.16, 0.24, 0.04), item, Vector3(-1.38 + i * 0.23, 0.62 + row * 0.46, 0.25))
+		LowPoly.box(lot, Vector3(1.95, 0.05, 0.1), Color("#6b6f76"), Vector3(-0.55, 0.47 + row * 0.46, 0.24))
+	LowPoly.box(lot, Vector3(0.9, 1.95, 0.08), Color("#2f3a46"), Vector3(1.05, 0.98, 0.28))   # door
+	LowPoly.box(lot, Vector3(0.07, 0.5, 0.06), yellow, Vector3(0.72, 1.0, 0.22))
+	for sign_text: Array in [["6/SEVEN", Vector3(0, 2.55, 0.17), 0.52, yellow], ["Bukas 24 oras", Vector3(0, 3.28, 0.2), 0.24, white]]:
+		var l := LowPoly.label(lot, sign_text[0], sign_text[1], sign_text[2])
+		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		l.rotation.y = PI   # the front of a lot faces -Z
+		l.modulate = sign_text[3]
+		l.visibility_range_end = 90.0
 	MeshMerger.merge(lot, [], 250.0)
 
 
@@ -795,6 +869,11 @@ func _build_places() -> void:
 					LowPoly.box(lot, Vector3(4.6, 1.0, 0.15), Color("#e9e4d8"), fence_pos)
 					_add_box_collider(body, lot, fence_pos, Vector3(4.6, 1.0, 0.15))
 				LowPoly.label(lot, p["name"], Vector3(0, 8.0, 5.0), 1.1)
+			"repair_shop":
+				_place_box(lot, body, Vector3(7, 3.4, 4), Vector3(0, 0, 5), Color("#176960"), Color("#444e54"))
+				LowPoly.box(lot, Vector3(4, 2.5, 0.15), Color("#25323a"), Vector3(0, 1.25, 2.95))
+				LowPoly.box(lot, Vector3(7.4, 0.25, 2.5), Color("#e9ad42"), Vector3(0, 3.0, 2.2))
+				LowPoly.label(lot, p["name"], Vector3(0, 4.6, 3), 0.7)
 			"motor_shop":
 				_place_box(lot, body, Vector3(11.0, 4.5, 9.0), Vector3(0, 0, 5.5), Color("#3d8bd9"), Color("#9aa5ab"))
 				LowPoly.box(lot, Vector3(6.5, 3.2, 0.1), Color("#2b2d31"), Vector3(0, 1.6, 0.96))

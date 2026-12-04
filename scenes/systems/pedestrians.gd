@@ -69,7 +69,10 @@ func _spawn_one(center: Vector3) -> void:
 			continue
 		var p := Pedestrian.new()
 		add_child(p)
-		p.setup(g, _rng, a, nb[_rng.randi() % nb.size()])
+		# now and then the billionaire is out for a walk (never two of him)
+		var rich := _rng.randf() < Economy.BILLIONAIRE_WALKING_CHANCE \
+				and not people.any(func(o: Pedestrian) -> bool: return is_instance_valid(o) and o.is_billionaire)
+		p.setup(g, _rng, a, nb[_rng.randi() % nb.size()], rich)
 		people.append(p)
 		return
 

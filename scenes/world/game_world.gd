@@ -11,6 +11,7 @@ extends Node3D
 var places: Array[Dictionary] = []
 var address_points: Array[Dictionary] = []
 var food_stalls: Array[Vector3] = []
+var seven_stores: Array[Vector3] = []   # the food stalls that are 6/Seven stores
 var road_graph := RoadGraph.new()
 
 ## Lighting handles (the DayCycle changes these over the day).
@@ -23,6 +24,20 @@ var glow_materials: Array[Material] = []
 
 
 # --- Places ------------------------------------------------------------------
+
+## Clearance for roadside fixtures. Bacolod overrides this with its rendered asphalt triangles.
+func _post_clear_of_roads(p: Vector2) -> bool:
+	var point := Vector3(p.x, 0.0, p.y)
+	for index in road_graph.segments_near(point, 30.0):
+		var segment := road_graph.segments[index]
+		var ends := road_graph.segment_ends(segment)
+		if ends[0].is_equal_approx(ends[1]):
+			continue
+		var closest := Geometry3D.get_closest_point_to_segment(point, ends[0], ends[1])
+		if point.distance_to(closest) <= float(segment["width"]) * 0.5 + 0.5:
+			return false
+	return true
+
 
 func get_place(id: String) -> Dictionary:
 	for p in places:

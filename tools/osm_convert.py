@@ -801,6 +801,8 @@ def main():
     if shop is None:
         shop = road_index.sidewalk_spot((home[0][0] + 80, home[0][1]), 1.6)
     add_place("motor_shop", "motor_shop", "Motor Shop", shop, 10.0)
+    repair = road_index.sidewalk_spot((509.8, 64.3), 1.6)
+    add_place("repair_shop", "repair_shop", "Kuya Bert Motorcycle Repair", repair, 7.0)
     school_center = empty_spot(bgrid, proj(*SCHOOL_TARGET), 30.0, road_index=road_index)
     school = road_index.sidewalk_spot(school_center, 1.6)
     add_place("driving_school", "driving_school", "Driving School", school, 34.0)

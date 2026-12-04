@@ -5,14 +5,16 @@ extends RefCounted
 ## material (no extra draw calls).
 
 const DIR := "res://assets/buildings/"
-## Layer order. UPPER floors first, then GROUND floor shops and houses, then the church.
-const NAMES := ["upper_home", "upper_jalousie", "upper_office", "upper_balcony",
-	"ground_sarisari", "ground_karinderia", "ground_hardware", "ground_vulcanizing", "ground_bakery",
-	"ground_house", "church"]
-const UPPER := [0, 1, 2, 3]
-## Houses are listed several times: most of a street is homes, with shops in between.
-const GROUND := [9, 9, 9, 9, 9, 4, 4, 5, 6, 7, 8]
-const CHURCH := 10
+## Layer order. UPPER floors first, then GROUND floor homes and shops, then the church.
+## (No sari-sari fronts here: the stores you can buy from are the stalls with the yellow name.)
+const NAMES := ["upper_home", "upper_jalousie", "upper_office", "upper_balcony", "upper_capiz", "upper_plants",
+	"ground_house", "ground_gate", "ground_porch", "ground_apartment", "ground_karinderia", "ground_hardware",
+	"ground_vulcanizing", "ground_bakery", "ground_pharmacy", "ground_barber", "ground_laundry", "ground_ukay",
+	"ground_print", "church"]
+const UPPER := [0, 1, 2, 3, 4, 5]
+## Homes (6-9) are listed more often: most of a street is homes, with different shops in between.
+const GROUND := [6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+const CHURCH := 19
 
 
 static func wall_material() -> ShaderMaterial:

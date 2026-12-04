@@ -16,6 +16,7 @@ extends Node3D
 ## fade. Get caught = BUSTED: jail days + bail (handled by the game).
 
 signal ticketed(reason: String, fine: int)
+signal rule_broken(reason: String)   # you broke a rule, whether or not anyone saw
 signal busted(stars: int)
 signal wanted_changed(stars: int)
 
@@ -87,12 +88,12 @@ func _physics_process(delta: float) -> void:
 	_update_chase(delta)
 
 
-## Enforcers stand at every second traffic-light crossing near you.
+## Enforcers stand at about every fifth traffic-light crossing near you.
 func _update_enforcers(center: Vector3) -> void:
 	var g := world.road_graph
 	var near := {}
 	for id in g.point_ids_near(center, ENFORCER_RADIUS):
-		if id % 2 == 0 and traffic.is_signal(id):
+		if id % 5 == 0 and traffic.is_signal(id):
 			near[id] = true
 			if not enforcers.has(id):
 				enforcers[id] = _spawn_enforcer(id)
@@ -192,6 +193,7 @@ func _nearest_enforcer(pos: Vector3, radius: float) -> Node3D:
 ## A rule was broken at `pos`. If an enforcer (or police) saw it: ticket, or wanted stars.
 ## `at_signal` = the traffic light crossing (red lights: only that crossing's enforcer counts).
 func violation(reason: String, pos: Vector3, at_signal: int = -1) -> void:
+	rule_broken.emit(reason)
 	if float(_cooldowns.get(reason, 0.0)) > 0.0:
 		return
 	var e: Node3D = null
@@ -223,6 +225,18 @@ func violation(reason: String, pos: Vector3, at_signal: int = -1) -> void:
 		"beat the red light" if reason == "red_light" else str(REASONS[reason]).to_lower(), Economy.format_peso(_fine_for(reason))], 4.5)
 
 
+func catch_npc_red_light(v: TrafficVehicle, signal_id: int, pos: Vector3) -> void:
+	if not enforcers.has(signal_id):
+		return
+	var officer := enforcers[signal_id] as Node3D
+	if officer.global_position.distance_to(pos) > LIGHT_SIGHT:
+		return
+	v.stop_for_npc_ticket()
+	_whistle()
+	if traffic.player_pos().distance_to(pos) < 85.0:
+		hud.show_toast("A traffic enforcer pulled over an NPC driver for running a red light.", 3.0)
+
+
 ## Waiting for you to pull over: stop near the enforcer = ticket; ride off = evading (1 star).
 func _update_pull_over(delta: float) -> void:
 	if pull_over.is_empty():
@@ -241,13 +255,20 @@ func _update_pull_over(delta: float) -> void:
 		_give_ticket(pull_over["reason"])
 		pull_over = {}
 	elif d > EVADE_DIST or float(pull_over["time"]) <= 0.0:
+		# Evading clears the officer, not the fine. Carry the unpaid amount forward.
+		GameState.pending_fines += _fine_for(str(pull_over["reason"]))
+		if str(pull_over["reason"]) == "reckless":
+			GameState.reckless_count += 1
 		pull_over = {}
 		_whistle()
 		add_wanted(1, "evading")
 
 
 func _give_ticket(reason: String) -> void:
-	var fine := _fine_for(reason)
+	var fine := _fine_for(reason) + GameState.pending_fines
+	GameState.pending_fines = 0
+	if reason == "reckless":
+		GameState.reckless_count += 1
 	GameState.add_money(-fine)   # can go below zero: that's debt you work off
 	GameState.today["fines"] = int(GameState.today.get("fines", 0)) + fine
 	GameState.tickets += 1
@@ -388,7 +409,5 @@ func _fine_for(reason: String) -> int:
 			return bump_fines[0]
 		"reckless":
 			var fines: Array = Economy.FINE_RECKLESS
-			var f: int = fines[mini(GameState.reckless_count, fines.size() - 1)]
-			GameState.reckless_count += 1
-			return f
+			return int(fines[mini(GameState.reckless_count, fines.size() - 1)])
 	return 0

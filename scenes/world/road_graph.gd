@@ -14,6 +14,7 @@ var _seg_grid: Dictionary = {}     # Vector2i cell -> Array[int] segment indexes
 var _point_grid: Dictionary = {}   # Vector2i cell -> Array[int] point ids
 var _width := {}                   # "a_b" (smaller id first) -> road width
 var _major_points := {}            # point id -> true if a major road touches it
+var _penalized: Array[int] = []    # points the GPS currently tries to avoid
 
 
 func add_point(pos: Vector3) -> int:
@@ -131,6 +132,28 @@ func segment_ends(seg: Dictionary) -> Array[Vector3]:
 	return [_points[int(seg["a"])], _points[int(seg["b"])]]
 
 
+## Make the GPS avoid roads near `center` (flood, roadworks...). 1.0 = normal.
+func add_penalty(center: Vector3, radius: float, weight: float) -> void:
+	for id in point_ids_near(center, radius):
+		_astar.set_point_weight_scale(id, maxf(weight, 1.0))
+		_penalized.append(id)
+
+
+func clear_penalties() -> void:
+	for id in _penalized:
+		_astar.set_point_weight_scale(id, 1.0)
+	_penalized.clear()
+
+
+## Route length where penalized roads count as longer.
+func _cost(path: PackedVector3Array, ids: PackedInt64Array) -> float:
+	var total := _length(path)
+	for i in range(1, ids.size()):
+		var extra := _astar.get_point_weight_scale(ids[i]) - 1.0
+		total += _points[ids[i - 1]].distance_to(_points[ids[i]]) * extra
+	return total
+
+
 ## Shortest route along roads from `from` to `to` (both any world positions).
 ## Returns the list of points to follow, starting at `from` and ending at `to`.
 func route(from: Vector3, to: Vector3) -> PackedVector3Array:
@@ -156,7 +179,7 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 			path.append(_project(to, e_seg))
 			# Skip a first/last point that would make us double back along the same road.
 			path = _trim_backtrack(path)
-			var length := _length(path)
+			var length := _cost(path, ids)
 			if length < best_len:
 				best_len = length
 				best_path = path

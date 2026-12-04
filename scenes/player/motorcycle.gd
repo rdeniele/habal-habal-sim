@@ -21,6 +21,7 @@ const CRASH_SPEED := 8.5         # m/s (~30 km/h) head-on hit that throws you of
 const MAX_LEAN := 0.5            # radians (~29 degrees)
 const WHEEL_RADIUS := 0.27
 const MODEL_PATH := "res://assets/vehicles/scooter.glb"
+const CLASSIC_PATH := "res://assets/vehicles/classic.glb"
 ## Render layers for first person: the headless body is seen by your eyes but not by the
 ## mirrors; a complete copy of you is seen only by the mirrors.
 const LAYER_FP_BODY := 1 << 10
@@ -36,7 +37,10 @@ var heading := 0.0        # which way the motor faces (radians around Y)
 var fuel_liters := 0.0
 var damage := 0.0         # 0 - 100
 var is_ridden := false
+var speed_cap := INF      # m/s: flood, roadworks, crowds (set by CityDay)
+var grip := 1.0           # below 1.0 = wet road: weaker brakes and steering
 var is_fallen := false
+var _stunt_airborne := false
 var throttle_input := 0.0
 var steer_input := 0.0
 var last_accel := 0.0     # m/s^2 this frame (negative = braking), for passenger comfort
@@ -45,8 +49,11 @@ var input_enabled := true   # false while a dialog/menu is open
 var drowsiness := 0.0       # 0-1, set by Needs when energy is low: the motor drifts
 var _drift_t := 0.0
 var is_active := true       # false = hidden (you don't have a motor yet)
+var _beacon: Label3D        # floats over the motor so you can find it again
 
 var _lean_pivot: Node3D
+var _model: Node3D
+var _model_path := ""
 var _fork: Node3D
 var _front_wheel: Node3D
 var _rear_wheel: Node3D
@@ -81,6 +88,7 @@ func _ready() -> void:
 	collision_mask = 1 | 8  # the world + traffic and people
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
+	_build_beacon()
 
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -103,10 +111,103 @@ func _ready() -> void:
 func setup(id: String, color_index: int = 0) -> void:
 	motor_id = id
 	stats = Motors.get_motor(id)
+	_use_model(_path_for(stats))
 	fuel_liters = float(stats["tank_liters"])
 	damage = 0.0
 	var colors: Array = stats["colors"]
-	set_paint(Color(str(colors[clampi(color_index, 0, colors.size() - 1)])))
+	_stock_color = Color(str(colors[clampi(color_index, 0, colors.size() - 1)]))
+	apply_upgrades({})
+
+
+# --- Upgrades (bought at the Motor Shop, see config/upgrades.gd) ---------------
+
+var upgrades: Dictionary = {}     # what is fitted on this bike
+var _stock_color := Color.WHITE
+var _parts: Array[Node3D] = []    # the visible add-ons
+var _box_parts: Array[MeshInstance3D] = []
+
+
+## Fit these parts: they show on the bike and change how it rides.
+func apply_upgrades(fitted: Dictionary) -> void:
+	upgrades = fitted.duplicate()
+	for part in _parts:
+		if is_instance_valid(part):
+			part.free()
+	_parts.clear()
+	var paint := Upgrades.fitted(upgrades, "paint")
+	set_paint(Color(str(paint["color"])) if not paint.is_empty() else _stock_color)
+
+	var light := Upgrades.fitted(upgrades, "lights")
+	_headlight.spot_range = float(light.get("range", 30.0))
+	_headlight.spot_angle = float(light.get("angle", 34.0))
+	_headlight.light_energy = float(light.get("energy", 5.0))
+	if int(upgrades.get("lights", 0)) >= 2:
+		for side: float in [-1.0, 1.0]:
+			_part(_model, Vector3(0.07, 0.07, 0.06), Color.WHITE, Vector3(side * 0.17, 0.62, -0.66)) \
+				.material_override = LowPoly.glow(Color("#ffe9a8"), 3.0)
+
+	_size_box(int(upgrades.get("box", 0)))
+
+	if int(upgrades.get("box", 0)) > 0:   # a rack holds the bigger box
+		_part(_model, Vector3(0.1, 0.1, 0.42), Color("#17191d"), Vector3(0, 0.69, 0.86))
+	var silver := Color("#c3c8d0")
+	if int(upgrades.get("guard", 0)) > 0:
+		for side: float in [-1.0, 1.0]:
+			_part(_model, Vector3(0.04, 0.34, 0.04), silver, Vector3(side * 0.31, 0.47, -0.3))
+			for y: float in [0.31, 0.63]:
+				_part(_model, Vector3(0.2, 0.04, 0.04), silver, Vector3(side * 0.22, y, -0.3))
+	if int(upgrades.get("muffler", 0)) > 0:
+		_part(_model, Vector3(0.12, 0.12, 0.5), silver, Vector3(0.24, 0.36, 0.72))
+		_part(_model, Vector3(0.09, 0.09, 0.04), Color("#17191d"), Vector3(0.24, 0.36, 0.98))
+	if int(upgrades.get("visor", 0)) > 0:
+		var visor := Node3D.new()
+		_fork.add_child(visor)
+		var z := -0.53 if _model_path == CLASSIC_PATH else -0.48
+		visor.transform = _rel_to(_fork, _lean_pivot).affine_inverse() \
+			* Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-28.0)), Vector3(0, 1.22, z))
+		_parts.append(visor)
+		var glass := LowPoly.box(visor, Vector3(0.28, 0.16, 0.012), Color.BLACK, Vector3.ZERO)
+		var tint := StandardMaterial3D.new()
+		tint.albedo_color = Color(0.08, 0.1, 0.14, 0.6)
+		tint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		tint.roughness = 0.1
+		glass.material_override = tint
+	var neon := Upgrades.fitted(upgrades, "neon")
+	if not neon.is_empty():
+		var color := Color(str(neon["color"]))
+		var mat := LowPoly.glow(color, 3.0)
+		for side: float in [-1.0, 1.0]:
+			_part(_model, Vector3(0.025, 0.025, 0.7), color, Vector3(side * 0.19, 0.24, 0.05)).material_override = mat
+		var lamp := OmniLight3D.new()
+		lamp.light_color = color
+		lamp.light_energy = 2.0
+		lamp.omni_range = 2.5
+		lamp.position = Vector3(0, 0.2, 0.05)
+		_model.add_child(lamp)
+		_parts.append(lamp)
+
+
+func _part(parent: Node3D, size: Vector3, color: Color, pos: Vector3) -> MeshInstance3D:
+	var box := LowPoly.box(parent, size, color, pos)
+	_parts.append(box)
+	return box
+
+
+## The rear box grows up and backwards, so the passenger keeps the same room.
+func _size_box(level: int) -> void:
+	var size: Vector3 = [Vector3(0.58, 0.38, 0.48), Vector3(0.64, 0.48, 0.54), Vector3(0.72, 0.6, 0.6)][clampi(level, 0, 2)]
+	var center := Vector3(0, 0.73 + size.y * 0.5, 0.64 + size.z * 0.5)
+	(_box_parts[0].mesh as BoxMesh).size = size
+	_box_parts[0].position = center
+	(_box_parts[1].mesh as BoxMesh).size = Vector3(size.x + 0.04, 0.07, size.z + 0.04)
+	_box_parts[1].position = center + Vector3(0, size.y * 0.5 + 0.03, 0)
+	_box_parts[2].position = Vector3(0, 0.94, 0.66 + size.z + 0.02)
+
+
+## Damage from a hit (a crash guard takes some of it).
+func take_damage(amount: float) -> void:
+	var guard := 0.7 if int(upgrades.get("guard", 0)) > 0 else 1.0
+	damage = minf(100.0, damage + amount * guard)
 
 
 func set_paint(color: Color) -> void:
@@ -121,6 +222,27 @@ func set_active(on: bool) -> void:
 	process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 
 
+## A tag above the motor, drawn on top of everything, the same size from any distance.
+func _build_beacon() -> void:
+	_beacon = Label3D.new()
+	_beacon.text = "YOUR MOTOR\n▼"
+	_beacon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_beacon.no_depth_test = true
+	_beacon.fixed_size = true
+	_beacon.pixel_size = 0.0009
+	_beacon.font_size = 34
+	_beacon.outline_size = 10
+	_beacon.modulate = Color("#ff7b54")
+	_beacon.position = Vector3(0, 2.4, 0)
+	_beacon.visible = false
+	add_child(_beacon)
+
+
+func set_beacon(on: bool) -> void:
+	if _beacon != null:
+		_beacon.visible = on
+
+
 ## Put the motor somewhere instantly, standing still.
 func place(pos: Vector3, new_heading: float) -> void:
 	global_position = pos
@@ -128,12 +250,15 @@ func place(pos: Vector3, new_heading: float) -> void:
 	rotation = Vector3(0, heading, 0)
 	speed = 0.0
 	velocity = Vector3.ZERO
+	_stunt_airborne = false
 	is_fallen = false
 	reset_physics_interpolation()
 
 
 func set_ridden(on: bool) -> void:
 	is_ridden = on
+	if on:
+		set_beacon(false)
 	_rider.visible = on
 	_update_mirror_rider()
 	if on:
@@ -259,7 +384,8 @@ func detach_passenger() -> Node3D:
 
 func get_top_speed() -> float:
 	# Damage lowers top speed by up to 30%.
-	return float(stats.get("top_speed_kmh", 90.0)) / 3.6 * (1.0 - damage * 0.003)
+	var engine := float(Upgrades.fitted(upgrades, "engine").get("speed", 1.0))
+	return float(stats.get("top_speed_kmh", 90.0)) / 3.6 * engine * (1.0 - damage * 0.003)
 
 
 func get_speed_kmh() -> float:
@@ -310,7 +436,7 @@ func _physics_process(delta: float) -> void:
 	steer_input = steer
 
 	var top := get_top_speed()
-	var accel: float = stats["acceleration"]
+	var accel: float = float(stats["acceleration"]) * float(Upgrades.fitted(upgrades, "engine").get("accel", 1.0))
 
 	# Gas: strong pickup at low speed, fading as we reach top speed.
 	if throttle > 0.0 and speed >= -0.2:
@@ -322,7 +448,7 @@ func _physics_process(delta: float) -> void:
 	# Brake, and if nearly stopped, slowly reverse.
 	if brake > 0.0:
 		if speed > 0.3:
-			speed = move_toward(speed, 0.0, BRAKE_DECEL * brake * delta)
+			speed = move_toward(speed, 0.0, BRAKE_DECEL * brake * grip * delta)
 		else:
 			speed = move_toward(speed, -REVERSE_MAX, 3.0 * brake * delta)
 	if pushing:
@@ -331,23 +457,25 @@ func _physics_process(delta: float) -> void:
 	elif throttle == 0.0 and brake == 0.0:
 		speed = move_toward(speed, 0.0, ROLL_DRAG * delta)
 	if handbrake:
-		speed = move_toward(speed, 0.0, HANDBRAKE_DECEL * delta)
+		speed = move_toward(speed, 0.0, HANDBRAKE_DECEL * grip * delta)
 	if is_fallen:
 		speed = move_toward(speed, 0.0, 20.0 * delta)
+	if speed > speed_cap:
+		speed = move_toward(speed, speed_cap, 6.0 * delta)   # gentle: not a "hard brake"
 	last_accel = (speed - start_speed) / delta
 
 	# Steering: needs some speed to turn, and turns wider when going fast.
 	var abs_speed := absf(speed)
 	var low_speed_factor := clampf(abs_speed / 3.0, 0.0, 1.0)
 	var high_speed_factor := lerpf(1.0, 0.45, clampf(abs_speed / top, 0.0, 1.0))
-	var turn_rate: float = BASE_TURN_RATE * float(stats["handling"]) * low_speed_factor * high_speed_factor
+	var turn_rate: float = BASE_TURN_RATE * float(stats["handling"]) * low_speed_factor * high_speed_factor * lerpf(1.0, grip, 0.5)
 	if handbrake:
 		turn_rate *= 1.6
 	heading += steer * turn_rate * signf(speed) * delta
 	rotation = Vector3(0, heading, 0)
 
 	var forward := get_forward()
-	if is_on_floor():
+	if is_on_floor() and not _stunt_airborne:
 		velocity.y = 0.0
 	else:
 		velocity.y -= GRAVITY * delta
@@ -357,11 +485,20 @@ func _physics_process(delta: float) -> void:
 	var prev_pos := global_position
 	var pre_speed := speed
 	move_and_slide()
+	if is_on_floor() and _stunt_airborne and velocity.y <= 0.0:
+		_stunt_airborne = false
 	_handle_collisions(forward, pre_speed)
 
 	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	_use_fuel(moved)
 	_update_visuals(delta, steer, top)
+	_update_dashboard()
+
+
+## Give the rider a controlled upward impulse when they clear a stunt ramp.
+func launch_from_stunt_ramp(upward_speed: float) -> void:
+	_stunt_airborne = true
+	velocity.y = maxf(velocity.y, upward_speed)
 
 
 func _handle_collisions(forward: Vector3, pre_speed: float) -> void:
@@ -383,12 +520,12 @@ func _handle_collisions(forward: Vector3, pre_speed: float) -> void:
 		speed *= clampf(1.0 - head_on * 1.2, 0.0, 1.0)
 		if is_ridden and impact >= CRASH_SPEED and _crash_cooldown <= 0.0:
 			_crash_cooldown = 1.0
-			damage = minf(100.0, damage + impact * 1.5)
+			take_damage(impact * 1.5)
 			crashed.emit(impact, Vector3(n.x, 0.0, n.z).normalized())
 			return
 		elif impact > 3.0 and _bump_cooldown <= 0.0:
 			_bump_cooldown = 0.6
-			damage = minf(100.0, damage + impact * 0.2)
+			take_damage(impact * 0.2)
 			bumped.emit(impact)
 
 
@@ -422,15 +559,7 @@ func _build_model() -> void:
 	_lean_pivot.name = "LeanPivot"
 	add_child(_lean_pivot)
 
-	var scene: PackedScene = load(MODEL_PATH)
-	var model := scene.instantiate() as Node3D
-	model.name = "Scooter"
-	_lean_pivot.add_child(model)
-	# The parts the game moves (names set in the Blender script)
-	_fork = model.find_child("Fork", true, false) as Node3D             # turns around the tilted steering axis
-	_front_wheel = model.find_child("FrontWheel", true, false) as Node3D
-	_rear_wheel = model.find_child("RearWheel", true, false) as Node3D
-	_apply_model_materials(model)
+	_load_model(_path_for(stats))
 
 	# Real light from the headlight, switched on at night by the DayCycle
 	_headlight = SpotLight3D.new()
@@ -440,13 +569,234 @@ func _build_model() -> void:
 	_headlight.light_energy = 5.0
 	_headlight.light_color = Color("#fff1d0")
 	_headlight.visible = false
-	model.find_child("HeadlightMount", true, false).add_child(_headlight)
+	_model.find_child("HeadlightMount", true, false).add_child(_headlight)
 
 	# Rider model (only visible while someone is riding)
 	_make_grips()
+	_build_dashboard()
+	_build_phone_holder()
 	_build_rider()
 	add_to_group("fp_hide")
 	_build_mirrors()
+
+
+static func _path_for(motor_stats: Dictionary) -> String:
+	return CLASSIC_PATH if str(motor_stats.get("style", "")) == "classic" else MODEL_PATH
+
+
+## The motorcycle's body (made in Blender). Both styles use the same part names.
+func _load_model(path: String) -> void:
+	_model_path = path
+	_model = (load(path) as PackedScene).instantiate() as Node3D
+	_model.name = "Scooter"
+	_lean_pivot.add_child(_model)
+	_lean_pivot.move_child(_model, 0)
+	# The parts the game moves (names set in the Blender script)
+	_fork = _model.find_child("Fork", true, false) as Node3D             # turns around the tilted steering axis
+	_front_wheel = _model.find_child("FrontWheel", true, false) as Node3D
+	_rear_wheel = _model.find_child("RearWheel", true, false) as Node3D
+	_apply_model_materials(_model)
+	# Rear cargo box included on both the scooter and classic motorcycle models.
+	_box_parts = [
+		LowPoly.box(_model, Vector3(0.58, 0.38, 0.48), Color("#303942"), Vector3(0, 0.92, 0.88)),
+		LowPoly.box(_model, Vector3(0.62, 0.07, 0.52), Color("#e0a84b"), Vector3(0, 1.14, 0.88)),
+		LowPoly.box(_model, Vector3(0.12, 0.12, 0.08), Color("#d7d9d6"), Vector3(0, 0.94, 1.14)),
+	]
+	# each bike needs its own meshes, so resizing one box doesn't resize the others
+	for part in _box_parts:
+		part.mesh = part.mesh.duplicate()
+
+
+## Switch between the scooter and the classic motorcycle (buying or renting another one).
+## The headlight, hand grips and mirrors hang on the model, so they move over too.
+func _use_model(path: String) -> void:
+	if _model == null or path == _model_path:
+		return
+	for m in _mirrors:
+		(m["viewport"] as SubViewport).free()
+	_mirrors.clear()
+	_mirrors_active = false
+	_headlight.get_parent().remove_child(_headlight)
+	_model.free()
+	_grips.clear()
+	_load_model(path)
+	_model.find_child("HeadlightMount", true, false).add_child(_headlight)
+	_make_grips()
+	_build_dashboard()
+	_build_phone_holder()
+	for rider: CharacterModel in [_rider, _mirror_rider]:
+		if rider != null:
+			rider.hand_targets = {"l": _grips[0], "r": _grips[1]}
+	_build_mirrors()
+
+
+# --- Dashboard: speed and fuel are read on the motor itself -------------------
+
+const DASH_SEGMENTS := 8
+var _dash_speed: Label3D
+var _dash_fuel: Label3D
+var _dash_bars: Array[MeshInstance3D] = []
+var _dash_bar_mats: Array[StandardMaterial3D] = []   # [off, normal, low]
+
+
+## A small lit cluster on the handlebar (it turns with the bars), tilted toward your eyes.
+func _build_dashboard() -> void:
+	var dash := Node3D.new()
+	dash.name = "Dashboard"
+	_fork.add_child(dash)
+	# where the speedometer is on each model (see tools/blender/make_*.py)
+	var spot := Vector3(0, 1.15, -0.455) if _model_path == CLASSIC_PATH else Vector3(0, 1.128, -0.385)
+	var tilted := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-48.0)), spot)
+	dash.transform = _rel_to(_fork, _lean_pivot).affine_inverse() * tilted
+	LowPoly.box(dash, Vector3(0.23, 0.13, 0.014), Color("#17191d"), Vector3(0, 0, -0.009))
+	_dash_speed = _dash_text(dash, 120, Vector3(-0.025, 0.017, 0), Color("#e8fbff"))
+	_dash_text(dash, 30, Vector3(0.075, 0.003, 0), Color("#8fb8c4")).text = "km/h"
+	_dash_fuel = _dash_text(dash, 28, Vector3(0, -0.049, 0), Color("#e8fbff"))
+	_dash_bar_mats.clear()
+	for color: String in ["#2b2f36", "#2ee6a6", "#ff4d5e"]:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(color)
+		_dash_bar_mats.append(mat)
+	_dash_bars.clear()
+	for i in DASH_SEGMENTS:
+		var bar := LowPoly.box(dash, Vector3(0.021, 0.016, 0.002), Color.BLACK,
+			Vector3((i - (DASH_SEGMENTS - 1) * 0.5) * 0.025, -0.027, 0))
+		_dash_bars.append(bar)
+	_update_dashboard()
+
+
+func _dash_text(parent: Node3D, size: int, pos: Vector3, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.font_size = size
+	l.pixel_size = 0.00045
+	l.outline_size = 0
+	l.modulate = color
+	l.double_sided = false
+	l.position = pos
+	parent.add_child(l)
+	return l
+
+
+func _update_dashboard() -> void:
+	if _dash_speed == null or stats.is_empty():
+		return
+	_dash_speed.text = str(int(round(get_speed_kmh())))
+	var ratio := get_fuel_ratio()
+	var low := ratio < 0.2
+	var lit := ceili(ratio * DASH_SEGMENTS)
+	for i in DASH_SEGMENTS:
+		_dash_bars[i].material_override = _dash_bar_mats[0] if i >= lit else _dash_bar_mats[2 if low else 1]
+	_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%sGAS %.1f L · %.0f km" % ["LOW " if low else "", fuel_liters, get_range_km()]
+	_dash_fuel.modulate = Color("#ff4d5e") if low else Color("#e8fbff")
+
+
+# --- Phone holder: your phone clipped to the handlebar, showing the GPS map ------
+
+var _phone_screen: StandardMaterial3D
+var _phone_texture: Texture2D
+var _phone_body: Node3D          # the phone itself (not the clamps)
+var _phone_in_holder := false
+
+
+const PHONE_SIZE := Vector2(0.112, 0.217)   # the holder's screen, meters
+const GLOVE_SCALE := 0.00052     # glove pixels -> meters
+var _glove: Node3D               # your pointing hand while using the phone
+var _touch: Node3D               # its wrist
+var _reach_k := 0.0              # 0 = hand on the grip, 1 = at the phone
+
+
+## The phone in the holder (the camera looks at this while you use it).
+func get_phone_node() -> Node3D:
+	return _phone_body
+
+
+## Which spot (0..1) of the holder's screen is under this point of the game screen, or null.
+func phone_screen_hit(camera: Camera3D, screen_pos: Vector2) -> Variant:
+	if _phone_body == null or not _phone_body.is_visible_in_tree():
+		return null
+	var back := _phone_body.global_transform.affine_inverse()
+	var from := back * camera.project_ray_origin(screen_pos)
+	var dir := back.basis * camera.project_ray_normal(screen_pos)
+	if absf(dir.z) < 0.0001:
+		return null
+	var p := from + dir * (-from.z / dir.z)
+	var uv := Vector2(p.x / PHONE_SIZE.x + 0.5, 0.5 - p.y / PHONE_SIZE.y)
+	return uv if Rect2(0, 0, 1, 1).has_point(uv) else null
+
+
+## Your right arm leaves the grip and your gloved index finger touches the screen at `uv`.
+func update_phone_hand(using: bool, uv: Vector2, tapping: bool, delta: float) -> void:
+	if _rider == null or _grips.size() < 2 or _phone_body == null:
+		return
+	_reach_k = move_toward(_reach_k, 1.0 if using else 0.0, delta * 3.5)
+	var reaching := _reach_k > 0.0
+	_rider.hide_right_hand = reaching
+	if _glove != null and is_instance_valid(_glove):
+		_glove.visible = reaching
+	if not reaching:
+		_rider.hand_targets["r"] = _grips[1]
+		return
+	if _glove == null or not is_instance_valid(_glove):
+		_glove = PhoneHand.pointing_glove()
+		_fork.add_child(_glove)
+		_touch = Node3D.new()   # the wrist: where the rider's arm reaches to
+		_glove.add_child(_touch)
+		_touch.position = PhoneHand.WRIST
+		_glove.global_position = _grips[1].global_position
+	var spot := Vector3((uv.x - 0.5) * PHONE_SIZE.x, (0.5 - uv.y) * PHONE_SIZE.y, 0.004 if tapping else 0.016)
+	var k := smoothstep(0.0, 1.0, _reach_k)
+	var goal := _grips[1].global_position.lerp(_phone_body.global_transform * spot, k)
+	# pointing up and to the left, wrist held off the screen
+	var turn := _phone_body.global_basis.orthonormalized() * Basis(Vector3.BACK, 0.6) * Basis(Vector3.RIGHT, -0.65)
+	var at := _glove.global_position.lerp(goal, 1.0 - exp(-20.0 * delta))
+	_glove.global_transform = Transform3D(turn.scaled_local(Vector3.ONE * GLOVE_SCALE), at)
+	_rider.hand_targets["r"] = _touch
+
+
+func set_phone_in_holder(on: bool) -> void:
+	_phone_in_holder = on
+	if _phone_body != null and is_instance_valid(_phone_body):
+		_phone_body.visible = on
+
+
+func set_phone_screen(texture: Texture2D) -> void:
+	_phone_texture = texture
+	if _phone_screen != null:
+		_phone_screen.albedo_texture = texture
+
+
+func _build_phone_holder() -> void:
+	var holder := Node3D.new()
+	holder.name = "PhoneHolder"
+	_fork.add_child(holder)
+	var z := -0.43 if _model_path == CLASSIC_PATH else -0.37
+	# tilted up and turned a little toward your eyes
+	var tilted := Transform3D(Basis(Vector3.UP, -0.35) * Basis(Vector3.RIGHT, deg_to_rad(-40.0)), Vector3(0.18, 1.21, z))
+	holder.transform = _rel_to(_fork, _lean_pivot).affine_inverse() * tilted
+	var silver := Color("#c3c8d0")
+	var black := Color("#17191d")
+	LowPoly.box(holder, Vector3(0.025, 0.13, 0.022), black, Vector3(0, -0.12, -0.035))     # stem to the bar
+	LowPoly.box(holder, Vector3(0.06, 0.09, 0.016), black, Vector3(0, -0.02, -0.026))      # back plate
+	_phone_body = Node3D.new()
+	_phone_body.visible = _phone_in_holder
+	holder.add_child(_phone_body)
+	LowPoly.box(_phone_body, Vector3(0.122, 0.231, 0.012), Color("#8b7fd6"), Vector3(0, 0, -0.008))   # purple case
+	for side: float in [-1.0, 1.0]:   # silver side clamps and their arms
+		LowPoly.box(holder, Vector3(0.016, 0.056, 0.03), silver, Vector3(side * 0.069, -0.005, 0.0))
+		LowPoly.box(holder, Vector3(0.05, 0.016, 0.01), black, Vector3(side * 0.045, -0.005, -0.02))
+		LowPoly.box(holder, Vector3(0.018, 0.022, 0.024), silver, Vector3(side * 0.028, -0.118, -0.002))   # bottom hooks
+	LowPoly.box(holder, Vector3(0.09, 0.012, 0.014), black, Vector3(0, -0.128, -0.016))
+	_phone_screen = StandardMaterial3D.new()
+	_phone_screen.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_phone_screen.albedo_texture = _phone_texture
+	var quad := MeshInstance3D.new()
+	var mesh := QuadMesh.new()
+	mesh.size = PHONE_SIZE
+	quad.mesh = mesh
+	quad.material_override = _phone_screen
+	quad.position.z = 0.001
+	_phone_body.add_child(quad)
 
 
 ## Spots on the handlebar grips (they turn with the bars), for the rider's hands.
@@ -511,6 +861,17 @@ static func _set_layers(node: Node, layers: int) -> void:
 		(node as VisualInstance3D).layers = layers
 	for c in node.get_children():
 		_set_layers(c, layers)
+
+
+## Put the rider (and the copy the mirrors see) in a raincoat, or take it off.
+func set_raincoat(on: bool) -> void:
+	if _rider == null or _rider.has_raincoat() == on:
+		return
+	_rider.set_raincoat(on)
+	if _mirror_rider != null:
+		_mirror_rider.set_raincoat(on)
+		_set_layers(_mirror_rider, LAYER_MIRROR_ONLY)
+	_update_mirror_rider()
 
 
 ## Rebuild the rider (after picking male / female).

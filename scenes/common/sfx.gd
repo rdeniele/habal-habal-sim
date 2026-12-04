@@ -128,7 +128,7 @@ static func horn(kind: String) -> AudioStreamWAV:
 		return _cache[key]
 	var s := PackedFloat32Array()
 	match kind:
-		"jeepney":
+		"jeepney", "truck", "bus":
 			# big jeepney air horn: three rising notes
 			s.resize(int(RATE * 1.05))
 			_mix(s, _horn_tone([233.0, 294.0], 0.28, 0.55, 0.3), 0)
@@ -248,7 +248,7 @@ static func siren() -> AudioStreamWAV:
 static func _horn_far(kind: String, rng: RandomNumberGenerator) -> PackedFloat32Array:
 	var f := rng.randf_range(0.9, 1.1)
 	match kind:
-		"jeepney":
+		"jeepney", "truck", "bus":
 			return _horn_tone([233.0 * f, 294.0 * f], 0.5, 1.0, 0.08)
 		"tricycle":
 			return _horn_tone([560.0 * f, 600.0 * f], 0.2, 1.0, 0.1)

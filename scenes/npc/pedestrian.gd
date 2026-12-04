@@ -16,6 +16,7 @@ var to_id := -1
 var side := 1.0               # which sidewalk (+1 right, -1 left of travel direction)
 var progress := 0.0
 var seg_len := 1.0
+var is_billionaire := false
 var knocked := 0.0            # > 0 while lying on the ground
 var dead := false             # died in an accident: stays down, then is cleared away
 const BODY_SECONDS := 25.0
@@ -24,11 +25,17 @@ var _bubble: Label3D
 var _bubble_time := 0.0
 var _pos := Vector3.ZERO      # where they really are (walks toward the sidewalk spot)
 var _placed := false
+var injury := 0.0
 
 
-func setup(p_graph: RoadGraph, rng: RandomNumberGenerator, a: int, b: int) -> void:
+func setup(p_graph: RoadGraph, rng: RandomNumberGenerator, a: int, b: int, billionaire: bool = false) -> void:
 	graph = p_graph
-	model = CharacterModel.make(rng, rng.randf() < 0.5, "", 90.0, false)   # copied from a template
+	is_billionaire = billionaire
+	if billionaire:
+		model = CharacterModel.make_look("billionaire", CharacterModel.billionaire_look(), 90.0, false)
+		LowPoly.label(self, "Billionaire", Vector3(0, 2.15, 0), 0.24).modulate = Color("#ffd166")
+	else:
+		model = CharacterModel.make(rng, rng.randf() < 0.5, "", 90.0, false)   # copied from a template
 	add_child(model)
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -141,6 +148,7 @@ func _sidewalk_spot() -> Vector3:
 func knock(impact: float, push: Vector3 = Vector3.ZERO, lethal: bool = false) -> void:
 	if knocked > 0.0:
 		return
+	injury = clampf(injury + impact * 18.0, 0.0, 100.0)
 	model.start_ragdoll(push * 0.8 + Vector3.UP * minf(1.0 + impact * 0.25, 3.5), push * 0.25)
 	if lethal:
 		dead = true

@@ -6,12 +6,22 @@ extends Node
 ## On Windows, user:// is %APPDATA%\Godot\app_userdata\Habal-Habal Simulator\
 
 const SAVE_DIR := "user://saves"
+const TEST_SAVE_DIR := "user://test_saves"   # tests must never touch the player's saves
 const SLOT_COUNT := 3
 const SAVE_VERSION := 1
 
+var _dir := SAVE_DIR
+
+
+## Running a scene from res://tests/ (they play and save the game): use a separate folder.
+func _enter_tree() -> void:
+	for arg: String in OS.get_cmdline_args():
+		if arg.begins_with("res://tests/"):
+			_dir = TEST_SAVE_DIR
+
 
 func slot_path(slot: int) -> String:
-	return "%s/slot_%d.json" % [SAVE_DIR, slot]
+	return "%s/slot_%d.json" % [_dir, slot]
 
 
 func has_save(slot: int) -> bool:
@@ -24,7 +34,7 @@ func has_any_save() -> bool:
 
 ## Saves the current GameState into a slot. Returns true on success.
 func save_game(slot: int) -> bool:
-	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	DirAccess.make_dir_recursive_absolute(_dir)
 	var data := GameState.to_dict()
 	data["version"] = SAVE_VERSION
 	data["saved_at"] = Time.get_datetime_string_from_system()
@@ -96,4 +106,7 @@ func _upgrade(data: Dictionary) -> Dictionary:
 	var version := int(data.get("version", 0))
 	if version < 1:
 		pass   # (example) version 0 -> 1 changes would go here
+	var motor := str(data.get("current_motor_id", ""))
+	if Motors.OLD_IDS.has(motor):
+		data["current_motor_id"] = Motors.OLD_IDS[motor]
 	return data

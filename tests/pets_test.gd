@@ -111,7 +111,17 @@ func _run() -> void:
 	_clear_strays()
 	var dog := _stray("dog", 1.0, 1)
 	await _wait(0.4)
-	_check(game.hud._prompt_label.text.contains("Lift the stray dog"), "prompt to lift")
+	_check(game.hud._prompt_label.text.contains("Feed the stray dog"), "prompt to feed")
+	care.lift(dog)
+	_check(care.held == null, "unfed dog cannot be lifted")
+	game._interact()
+	_check(dog.trust == Animal.Trust.FED and care.held == null, "fed on the ground")
+	await _wait(1.1)
+	care.lift(dog)
+	_check(care.held == null, "food alone does not allow carrying")
+	game._interact()
+	_check(dog.trust == Animal.Trust.PETTED and dog.held == "", "petted on the ground")
+	await _wait(2.0)
 	game._interact()
 	_check(care.held == dog and player.carrying, "lifted the stray")
 	await _wait(2.2)
@@ -134,7 +144,12 @@ func _run() -> void:
 	var kitty := _stray("cat", 1.0, 0)
 	await _wait(0.3)
 	game.cam.set_view(3)
-	care.lift(kitty)
+	game._interact()
+	await _wait(1.1)
+	game._interact()
+	await _wait(2.0)
+	game._interact()
+	_check(care.held == kitty, "cat is carried after feeding and petting")
 	care.adopt()
 	game.cam._pitch = -0.45
 	await _wait(0.5)
@@ -195,6 +210,7 @@ func _run() -> void:
 	await _wait(0.3)
 	care.bite_chance = 1.0
 	var health := player.health
+	biter.trust = Animal.Trust.PETTED
 	care.lift(biter)
 	_check(care.held == null and player.health < health - 10.0 and not game.is_dead, "a bite hurts")
 	care.lift(game.animals.pets[0])
@@ -203,6 +219,7 @@ func _run() -> void:
 	game.death_chance = 1.0
 	_stand()
 	var deadly := _stray("cat", 1.0)
+	deadly.trust = Animal.Trust.PETTED
 	care.lift(deadly)
 	_check(game.is_dead, "a bite can kill")
 	await _wait(2.6)

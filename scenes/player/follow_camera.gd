@@ -39,6 +39,8 @@ var _length := 4.2
 var _head_yaw := 0.0      # first person on the motor: head turn relative to the bike
 var _head_pitch := -0.1
 var _was_fp := false
+var focus: Node3D = null   # the phone in the holder while you use it: look closely at it
+var _focus_k := 0.0
 var _crouch := 0.0
 
 
@@ -87,7 +89,7 @@ func get_yaw() -> float:
 
 
 func is_first_person() -> bool:
-	return bool((PRESETS[_preset] as Dictionary).get("fp", false))
+	return bool((PRESETS[_preset] as Dictionary).get("fp", false)) or (focus != null and target is Motorcycle)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -176,10 +178,27 @@ func _first_person(delta: float) -> void:
 		rotation = Vector3(0, bike.heading + _head_yaw, bike.get_lean() * 0.7)
 		_pitch_pivot.rotation = Vector3(_head_pitch, 0, 0)
 		bike.set_mirrors_active(true)
+		_look_at_focus(delta)
 	else:
 		global_position = target.global_position + Vector3.UP * (1.62 - _crouch_drop(delta))
 		rotation = Vector3(0, _yaw, 0)
 		_pitch_pivot.rotation = Vector3(clampf(_pitch, -1.2, 1.0), 0, 0)
+
+
+## Glance down and zoom in on the phone in the holder, then back up.
+func _look_at_focus(delta: float) -> void:
+	var on := focus != null and is_instance_valid(focus)
+	_focus_k = move_toward(_focus_k, 1.0 if on else 0.0, delta * 3.5)
+	if not on:
+		return
+	var k := smoothstep(0.0, 1.0, _focus_k)
+	var to := focus.global_position - global_position
+	var flat := Vector2(to.x, to.z).length()
+	rotation = Vector3(0, lerp_angle(rotation.y, atan2(-to.x, -to.z), k), rotation.z * (1.0 - k))
+	_pitch_pivot.rotation.x = lerpf(_pitch_pivot.rotation.x, atan2(to.y, flat), k)
+	# the phone fills about 4/5 of the screen height
+	var fov := rad_to_deg(2.0 * atan(Motorcycle.PHONE_SIZE.y / 0.76 * 0.5 / maxf(to.length(), 0.1)))
+	camera.fov = lerpf(75.0, fov, k)
 
 
 ## The camera comes down smoothly while you crouch.

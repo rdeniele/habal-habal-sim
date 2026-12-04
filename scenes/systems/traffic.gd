@@ -1,32 +1,36 @@
 class_name Traffic
 extends Node3D
 ## Keeps AI vehicles and pedestrians around the player, and runs traffic lights.
-## - Vehicles spawn 90-260 m away on random roads and are removed past 320 m.
+## - Vehicles spawn 55-220 m away on random roads and are removed past 280 m.
 ## - How many depends on the graphics setting, rush hour (more) and late night (fewer).
-## - Traffic lights only at real crossings of main roads (a main road meeting another main road),
-##   and never closer than LIGHT_SPACING to each other (the busiest crossings win).
-##   The two crossing directions take turns: 55 s green, 4 s yellow, 1 s all-red, so a red
-##   light means about a 1-minute wait (right turn on red is still allowed).
+## - Traffic lights at the junctions of main roads (a main road meeting any other road),
+##   never closer than LIGHT_SPACING to each other (the busiest junctions win).
+##   The two crossing directions take turns: 10 s green, 3 s yellow, 1 s all-red, so a red
+##   light is a 15-second wait (right turn on red is still allowed).
 
 signal vehicle_cut_off(vehicle: TrafficVehicle)
 signal vehicles_crashed(a: TrafficVehicle, b: TrafficVehicle)
+signal npc_red_light_violation(vehicle: TrafficVehicle, signal_id: int, position: Vector3)
 
 const LAYER_TRAFFIC := 8
-const SPAWN_MIN := 90.0
-const SPAWN_MAX := 260.0
-const DESPAWN := 320.0
+const SPAWN_MIN := 55.0
+const SPAWN_MAX := 220.0
+const DESPAWN := 280.0
 const LIGHT_RADIUS := 220.0
-const LIGHT_SPACING := 350.0   # meters between traffic lights (at least)
-const GREEN := 55.0            # seconds of green per direction
-const YELLOW := 4.0
+const LIGHT_SPACING := 90.0    # meters between traffic lights (at least)
+const GREEN := 10.0            # seconds of green per direction
+const YELLOW := 3.0
 const ALL_RED := 1.0           # both directions red for a moment
-const CYCLE := (GREEN + YELLOW + ALL_RED) * 2.0   # 120 s
+const CYCLE := (GREEN + YELLOW + ALL_RED) * 2.0   # 28 s
 
 var world: GameWorld
 var player: Player
 var motor: Motorcycle
 var pedestrians: Pedestrians
 var enabled := true
+var speed_scale := 1.0                    # rain (set by CityDay)
+var count_scale := 1.0                    # heavy traffic / festival
+var slow_zones: Array[Dictionary] = []    # {"pos", "radius"}: NPCs crawl inside
 ## A moving car reaching you counts as an accident (careless drivers don't brake for you).
 var can_hit_player := true
 var _hit_cooldown := 0.0
@@ -62,8 +66,7 @@ func setup(p_world: GameWorld, p_player: Player, p_motor: Motorcycle) -> void:
 
 
 ## Choose the traffic light crossings for the whole city (once).
-## A crossing qualifies if main roads come in from at least 3 directions (a main road crossing
-## or T-ing into another main road; a side street joining a main road doesn't count).
+## A junction qualifies if a main road runs through it (2+ main pieces) and 3+ roads meet.
 ## Then the busiest ones are kept, skipping any closer than LIGHT_SPACING to one already kept.
 func _pick_signals() -> void:
 	var g := world.road_graph
@@ -75,7 +78,7 @@ func _pick_signals() -> void:
 				major_ends[id] = int(major_ends.get(id, 0)) + 1
 	var candidates: Array = []
 	for id: int in major_ends:
-		if int(major_ends[id]) >= 3 and g.degree(id) >= 3:
+		if int(major_ends[id]) >= 2 and g.degree(id) >= 3:
 			var widest := 0.0
 			for n in g.neighbors(id):
 				widest = maxf(widest, g.road_width(id, n))
@@ -107,14 +110,23 @@ func _pick_signals() -> void:
 
 ## Target number of vehicles right now.
 func target_count() -> int:
-	var base := {"low": 10, "medium": 20, "high": 34}.get(Settings.graphics, 20) as int
+	var base := {"low": 20, "medium": 40, "high": 60}.get(Settings.graphics, 40) as int
 	var h := GameState.hour_of_day()
 	var mult := 1.0
 	if Economy.is_surge(h):
 		mult = 1.4
 	elif h >= 21.0 or h < 5.0:
 		mult = 0.45
-	return int(base * mult)
+	return int(base * mult * count_scale)
+
+
+## How fast NPC drivers go here (1.0 = normal).
+func speed_scale_at(p: Vector3) -> float:
+	for z in slow_zones:
+		var c: Vector3 = z["pos"]
+		if Vector2(p.x - c.x, p.z - c.z).length() < float(z["radius"]):
+			return speed_scale * Economy.JAM_TRAFFIC_SPEED
+	return speed_scale
 
 
 func player_pos() -> Vector3:
@@ -158,18 +170,18 @@ func _spawn_one(center: Vector3) -> void:
 		return
 	for attempt in 6:
 		var a: int = ids[_rng.randi() % ids.size()]
-		var pa := g.get_point(a)
-		if pa.distance_to(Vector3(center.x, 0, center.z)) < SPAWN_MIN:
-			continue
 		var nb := g.neighbors(a)
 		if nb.is_empty():
 			continue
 		var b: int = nb[_rng.randi() % nb.size()]
-		if _occupied(pa, 14.0):
+		var fraction := _rng.randf_range(0.0, 0.85)
+		var spawn_pos := TrafficVehicle.lane_position(g, a, b, fraction)
+		var distance := spawn_pos.distance_to(Vector3(center.x, 0, center.z))
+		if distance < SPAWN_MIN or distance > SPAWN_MAX or _occupied(spawn_pos, 14.0):
 			continue
 		var v := TrafficVehicle.new()
 		add_child(v)
-		v.setup(self, _rng, a, b)
+		v.setup(self, _rng, a, b, fraction)
 		v.cut_off.connect(func() -> void: vehicle_cut_off.emit(v))
 		vehicles.append(v)
 		return
@@ -258,6 +270,10 @@ func check_hit_player(v: TrafficVehicle) -> void:
 	player_hit.emit(v)
 
 
+func report_red_light_violation(v: TrafficVehicle, signal_id: int, pos: Vector3) -> void:
+	npc_red_light_violation.emit(v, signal_id, pos)
+
+
 func player_in_front_of(v: TrafficVehicle, dist: float) -> bool:
 	var f := v.forward()
 	var rel := player_pos() - v.global_position
@@ -291,9 +307,9 @@ func _cycle_time(id: int) -> float:
 	return fmod(_clock + float(id % 97) / 97.0 * CYCLE, CYCLE)
 
 
-## When each direction's light changes within the 120 s cycle:
-##   direction 0: green 0-55, yellow 55-59, red 59-120
-##   direction 1: red 0-60, green 60-115, yellow 115-119, red 119-120
+## When each direction's light changes within the 28 s cycle:
+##   direction 0: green 0-10, yellow 10-13, red 13-28
+##   direction 1: red 0-14, green 14-24, yellow 24-27, red 27-28
 func _changes(group: int) -> Array:
 	var half := GREEN + YELLOW + ALL_RED
 	if group == 0:
@@ -352,7 +368,8 @@ func upcoming_light(pos: Vector3, forward: Vector3) -> Dictionary:
 
 
 func must_stop_at(id: int, from_id: int) -> bool:
-	return is_signal(id) and light_state(id, from_id) != 0
+	# Player enforcement treats yellow as caution and permits right turns on red.
+	return is_signal(id) and light_state(id, from_id) == 2
 
 
 ## Build light posts near you, remove far ones, and update their colors.
@@ -380,20 +397,75 @@ func _update_lights(center: Vector3) -> void:
 			timer.modulate = [Color("#34c759"), Color("#ffcc00"), Color("#ff3b30")][state]
 
 
-## One pole per road coming into the intersection, on the right side, facing the drivers.
+func _signal_post_position(id: int, from_id: int, occupied: Array[Vector3]) -> Vector3:
+	var preferred := _curb_position(id, from_id, occupied, 1.0)
+	if preferred.is_finite():
+		return preferred
+	# Divided and skewed junctions can surround the near corner with asphalt. Use the
+	# closest clear adjoining curb and keep the head facing its original approach.
+	var best := Vector3.INF
+	var best_distance := INF
+	var junction := world.road_graph.get_point(id)
+	for arm in world.road_graph.neighbors(id):
+		for side: float in [-1.0, 1.0]:
+			var candidate := _curb_position(id, arm, occupied, side)
+			if candidate.is_finite() and candidate.distance_squared_to(junction) < best_distance:
+				best_distance = candidate.distance_squared_to(junction)
+				best = candidate
+	return best
+
+
+## Follow the curb across short links so a bend near the intersection is handled correctly.
+func _curb_position(id: int, from_id: int, occupied: Array[Vector3], side: float) -> Vector3:
+	var g := world.road_graph
+	var remaining := 32.0
+	var setback := 2.0
+	while remaining > 0.0:
+		var start := g.get_point(id)
+		var segment := g.get_point(from_id) - start
+		var length := segment.length()
+		if length < 0.01:
+			break
+		var back := segment / length
+		var right := Vector3(back.z, 0.0, -back.x)
+		var half_width := g.road_width(id, from_id) * 0.5
+		while setback <= minf(remaining, length):
+			for inset: float in [0.95, 1.5]:
+				var pos := start + back * setback + right * side * (half_width + inset)
+				if world._post_clear_of_roads(Vector2(pos.x, pos.z)):
+					var spaced := true
+					for other in occupied:
+						if pos.distance_squared_to(other) < 1.5 * 1.5:
+							spaced = false
+							break
+					if spaced:
+						return pos
+			setback += 1.0
+		var next := g.neighbors(from_id)
+		if next.size() != 2:
+			break
+		var previous := id
+		id = from_id
+		from_id = next[0] if next[1] == previous else next[1]
+		remaining -= length
+		setback = maxf(0.0, setback - length)
+	return Vector3.INF
+
+
+## Place each signal on its approach's curb, facing the incoming drivers.
 func _build_light(id: int) -> Dictionary:
 	var g := world.road_graph
 	var node := Node3D.new()
 	add_child(node)
 	var heads: Array = []
+	var occupied: Array[Vector3] = []
 	var p := g.get_point(id)
 	for from_id in g.neighbors(id):
 		var d := (p - g.get_point(from_id)).normalized()   # direction traffic travels
-		var right := Vector3(-d.z, 0, d.x)
-		var w := g.road_width(id, from_id)
-		# Like real intersections: the light for your lane stands on the FAR corner (across the
-		# intersection, on your right) and faces you, so you see it the whole way in.
-		var pos := p + d * (w * 0.5 + 2.0) + right * (w * 0.5 + 1.2)
+		var pos := _signal_post_position(id, from_id, occupied)
+		if not pos.is_finite():
+			continue
+		occupied.append(pos)
 		var pole := Node3D.new()
 		node.add_child(pole)
 		# pole's -Z (where the lamps are) points back at the drivers coming in
@@ -408,7 +480,7 @@ func _build_light(id: int) -> Dictionary:
 		# (no billboard, one-sided: other directions don't see a confusing second number)
 		var timer := Label3D.new()
 		timer.position = Vector3(0, 5.45, -0.05)
-		timer.rotation.y = PI           # text faces the drivers coming in (pole's -Z side)
+		timer.rotation.y = PI           # Turn the label's front toward the incoming approach
 		timer.double_sided = false
 		timer.font_size = 64
 		timer.pixel_size = 0.008

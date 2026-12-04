@@ -1,0 +1,48 @@
+{
+  "note": "Story milestone talks (Phase 6). All lines are Hiligaynon only. who: nanay / rider / vendor. need: rides:N, upgrade, lot, house, driver. Each character's talks unlock in order.",
+  "talks": [
+    {"id": "nanay_first", "who": "nanay", "need": "rides:1", "lines": [
+      ["Nanay", "'Nak, nakauli ka na gid! Kamusta ang imo nahauna nga pasahero?"],
+      ["Ikaw", "Maayo man, Nay. Ginakulbaan ako, pero nakalab-ot kami sing maayo."],
+      ["Nanay", "Salamat sa Diyos. Basta halong lang permi, ha? Mas importante ka sang sa kwarta."]]},
+    {"id": "nanay_lot", "who": "nanay", "need": "lot", "lines": [
+      ["Nanay", "Matuod bala, 'Nak? May kaugalingon na kita nga duta?"],
+      ["Ikaw", "Huo, Nay. Ginpaningkamutan ko gid ina."],
+      ["Nanay", "Kon buhi pa lang ang imo Tatay... mapabugal gid siya sa imo."],
+      ["Ikaw", "Umpisa pa lang ini, Nay. Patindugan ta sing balay."]]},
+    {"id": "nanay_house", "who": "nanay", "need": "house", "lines": [
+      ["Nanay", "Tapos na ang balay! Daw nagadamgo lang ako, 'Nak."],
+      ["Ikaw", "Indi ni damgo, Nay. Aton na ini."],
+      ["Nanay", "Magaluto ako sing kansi karon. Agdaha ang imo mga abyan!"]]},
+    {"id": "nanay_driver", "who": "nanay", "need": "driver", "lines": [
+      ["Nanay", "Nabatian ko nga may drayber ka na. Amo ka na gali karon!"],
+      ["Ikaw", "Gamay pa lang, Nay. Pero may nabuligan ako nga may obra."],
+      ["Nanay", "Amo ina ang pinakamaayo. Indi pagkalimti kon diin ka naghalin."]]},
+
+    {"id": "rider_ten", "who": "rider", "need": "rides:10", "lines": [
+      ["Manong Dodo", "Oy, bag-o! Napulo na ka biyahe, ano? Indi ka na gid bag-o."],
+      ["Ikaw", "Nagatuon pa gihapon ako, Nong."],
+      ["Manong Dodo", "Isa ka laygay: hinay sa pagpreno. Ang pasahero nga komportable, nagabalik."]]},
+    {"id": "rider_upgrade", "who": "rider", "need": "upgrade", "lines": [
+      ["Manong Dodo", "Aba! May bag-o sa imo motor. Gwapo gid!"],
+      ["Ikaw", "Ginhinay-hinay ko tipon, Nong."],
+      ["Manong Dodo", "Maayo ina. Pero dumduma, ang preno kag ang goma ang una nga atipanon."]]},
+    {"id": "rider_fifty", "who": "rider", "need": "rides:50", "lines": [
+      ["Manong Dodo", "Singkwenta na ka biyahe! Kilala ka na sang mga tawo diri."],
+      ["Ikaw", "Salamat sa mga tudlo mo, Nong."],
+      ["Manong Dodo", "Kon may bag-o nga rider nga mamangkot sa imo, buligi man siya, ha?"]]},
+
+    {"id": "vendor_five", "who": "vendor", "need": "rides:5", "lines": [
+      ["Tita Neneng", "Ikaw ang bag-o nga rider, ano? Pirme ko ikaw makita nga nagaagi."],
+      ["Ikaw", "Huo, Tita. Nagapangabudlay para sa amon ni Nanay."],
+      ["Tita Neneng", "Maayo nga bata. Indi pagkalimti mag-inom sang tubig, mainit gid subong."]]},
+    {"id": "vendor_thirty", "who": "vendor", "need": "rides:30", "lines": [
+      ["Tita Neneng", "May pasahero ako kagina nga nagdayaw sa imo. Mahinay ka kuno magdala."],
+      ["Ikaw", "Matuod, Tita? Salamat sa pagsugid."],
+      ["Tita Neneng", "Ang maayong ngalan, mas mahal pa sa pamasahe."]]},
+    {"id": "vendor_house", "who": "vendor", "need": "house", "lines": [
+      ["Tita Neneng", "Nabalitaan ko nga tapos na ang inyo balay. Kalipay gid!"],
+      ["Ikaw", "Salamat, Tita. Isa ka man sa nagpabakod sang akon buot."],
+      ["Tita Neneng", "Dal-an ko ang imo Nanay sing piaya sa Domingo."]]}
+  ]
+}

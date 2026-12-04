@@ -19,12 +19,14 @@ const SEA_COLOR := Color(0.16, 0.36, 0.55, 0.95)
 const ROUTE_COLOR := Color("#29b6f6")
 const STALL_COLOR := Color("#f4a261")
 const PIN_COLOR := Color("#ff5dc8")
+const MOTOR_COLOR := Color("#ff7b54")
 const LANDMARK_COLOR := Color("#c77dff")
 const ENFORCER_COLOR := Color("#d4ff3a")
 const ICONS := {
 	"home": ["H", Color("#ffd166")],
 	"gas_station": ["G", Color("#e63946")],
 	"motor_shop": ["M", Color("#3d8bd9")],
+	"repair_shop": ["R", Color("#efa83d")],
 	"clinic": ["+", Color("#f8f9fa")],
 	"driving_school": ["S", Color("#7bc96f")],
 }
@@ -53,7 +55,11 @@ var target := Vector3.ZERO
 var target_color := Color.WHITE
 var has_pin := false
 var pin := Vector3.ZERO
+var has_motor := false      # your parked motor (not shown while you ride it)
+var motor_pos := Vector3.ZERO
 var enforcers := PackedVector3Array()   # traffic enforcers nearby (minimap only)
+var zones: Array[Dictionary] = []       # today's bad areas: {"pos", "radius"}
+var zone_color := Color.TRANSPARENT
 var map_zoom := 1.0                     # full map: 1 = whole city fits, up to MAX_ZOOM
 var map_pan := Vector2.ZERO             # full map: how far (meters) the view moved from the city center
 const MAX_ZOOM := 16.0
@@ -306,6 +312,10 @@ func _draw_overlay() -> void:
 	var o := _overlay
 	var rect := Rect2(Vector2.ZERO, size)
 
+	# Today's bad areas (CityDay), under the GPS line
+	for z in zones:
+		o.draw_circle(_to_screen(z["pos"]), maxf(float(z["radius"]) * _scale, 3.0), zone_color)
+
 	if route.size() >= 2:
 		var pts := PackedVector2Array()
 		for p in route:
@@ -374,6 +384,15 @@ func _draw_overlay() -> void:
 		o.draw_circle(tp, 8.0, Color(0, 0, 0, 0.5))
 		o.draw_circle(tp, 6.5, target_color)
 
+	# Your parked motor: always on the minimap, at the edge when far away
+	if has_motor:
+		var mp := _to_screen(motor_pos)
+		if not full:
+			mp = _clamp_to_edge(mp, 12.0)
+		_draw_motor(mp)
+		if full:
+			_draw_tag(mp + Vector2(13, 4), "MY MOTOR", MOTOR_COLOR)
+
 	# You (arrow)
 	var me := _to_screen(center)
 	var fwd := Vector2(-sin(facing_yaw), -cos(facing_yaw))
@@ -389,7 +408,7 @@ func _draw_overlay() -> void:
 		o.draw_string(_font, north + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ff6b6b"))
 	else:
 		o.draw_string(_font, Vector2(12, size.y - 12),
-			"Wheel / + -: zoom (%.0fx)   Drag: move   Space: find me   Click: pin   Right click: remove pin   M: close" % map_zoom,
+			"Wheel / + -: zoom (%.0fx)   Drag: move   Space: find me   Click: pin   Right click: remove pin   Esc: close" % map_zoom,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.85))
 		var credit := world.get_map_credit()
 		if credit != "":
@@ -491,6 +510,19 @@ func _draw_tag(pos: Vector2, text: String, color: Color) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	o.draw_rect(Rect2(pos + Vector2(-3, -11), Vector2(w + 6, 15)), Color(0, 0, 0, 0.6))
 	o.draw_string(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
+
+
+## Your motor: an orange dot with a little motorbike.
+func _draw_motor(pos: Vector2) -> void:
+	var o := _overlay
+	var ink := Color("#1d2733")
+	o.draw_circle(pos, 10.5, Color(0, 0, 0, 0.55))
+	o.draw_circle(pos, 9.0, MOTOR_COLOR)
+	o.draw_circle(pos + Vector2(-4.2, 2.5), 2.4, ink)
+	o.draw_circle(pos + Vector2(4.2, 2.5), 2.4, ink)
+	o.draw_polyline(PackedVector2Array([pos + Vector2(-4.2, 2.5), pos + Vector2(-1.0, -1.5), pos + Vector2(2.5, -1.5),
+		pos + Vector2(4.2, 2.5)]), ink, 1.8)
+	o.draw_line(pos + Vector2(2.5, -1.5), pos + Vector2(1.6, -4.5), ink, 1.6)
 
 
 ## Map pin: a pink drop with a white dot, its tip on the spot.

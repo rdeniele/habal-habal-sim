@@ -31,7 +31,10 @@ var fight_target: Node3D = null   # during a fist fight you always face your opp
 var in_combat := false             # no health regen while fighting
 var crouching := false
 var carrying := false               # a dog or cat is in your arms
+var petting_ground := false
 var stroke := 0.0                   # petting hand movement
+var phone_out := false              # looking at your phone while on foot
+var _phone_prop: Node3D
 
 var _yaw_pivot: Node3D
 var _model: CharacterModel
@@ -92,7 +95,7 @@ func _process_walk(delta: float) -> void:
 	# Move relative to where the camera is looking.
 	var yaw: float = camera.get_yaw() if camera != null else 0.0
 	var dir := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
-	crouching = input_enabled and not in_combat and Input.is_action_pressed("crouch")
+	crouching = input_enabled and not in_combat and (Input.is_action_pressed("crouch") or petting_ground)
 	var running := Input.is_action_pressed("run")
 	var top := CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)
 	var target_speed := top * minf(1.0, input.length())
@@ -119,6 +122,27 @@ func _process_walk(delta: float) -> void:
 		_model.walk(_anim_phase, clampf(speed / RUN_SPEED * 1.4, 0.0, 1.0))
 	if carrying:
 		_model.pose_hold(stroke)
+	elif petting_ground and crouching:
+		_model.arm_r.rotation.x = 0.65 + stroke
+		_model.forearm_r.rotation.x = 0.18
+	var holding := phone_out and not (carrying or petting_ground or in_combat)
+	if holding:
+		_model.arm_r.rotation = Vector3(0.5, 0, -0.08)
+		_model.forearm_r.rotation = Vector3(1.45, 0, 0)
+	_show_phone_prop(holding)
+
+
+## A little phone in your right hand.
+func _show_phone_prop(on: bool) -> void:
+	if on and (_phone_prop == null or not is_instance_valid(_phone_prop)):
+		_phone_prop = Node3D.new()
+		_phone_prop.name = "HandPhone"
+		_model.forearm_r.add_child(_phone_prop)
+		_phone_prop.position = Vector3(0, -CharacterModel.FOREARM - 0.05, -0.04)
+		LowPoly.box(_phone_prop, Vector3(0.08, 0.16, 0.014), Color("#8b7fd6"), Vector3.ZERO)
+		LowPoly.box(_phone_prop, Vector3(0.068, 0.145, 0.004), Color("#9fe3ff"), Vector3(0, 0, -0.01))
+	if _phone_prop != null and is_instance_valid(_phone_prop):
+		_phone_prop.visible = on
 
 
 func _process_knockdown(delta: float) -> void:

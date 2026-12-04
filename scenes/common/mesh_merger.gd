@@ -89,7 +89,7 @@ static func merge(root: Node3D, skip: Array = [], visibility_end: float = 0.0,
 
 static func _collect(node: Node, xf: Transform3D, skip: Array, out: Array, is_root: bool) -> void:
 	for child in node.get_children():
-		if skip.has(child):
+		if skip.has(child) or (child is Node3D and not (child as Node3D).visible):
 			continue
 		if child is MeshInstance3D:
 			var mi := child as MeshInstance3D

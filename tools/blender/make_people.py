@@ -2,7 +2,7 @@
 people with solid colors, crisp edges, simple faces and one skinned mesh on the same bone names
 as the game's rider, so every animation and the ragdoll work.
 
-    blender -b -P tools/blender/make_people.py                 (all 20)
+    blender -b -P tools/blender/make_people.py                 (all not on the character sheet)
     blender -b -P tools/blender/make_people.py -- vendor_m     (just some)
 
 Output: assets/characters/npc/<type>_<m|f>.glb
@@ -826,7 +826,9 @@ def build(name):
 
 
 def main():
-    names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(LOOKS)
+    # everyone is built by make_sheet_people.py now (one shared art style); this older, simpler
+    # builder only runs for names you ask for explicitly
+    names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for name in names:
         build(name)
 

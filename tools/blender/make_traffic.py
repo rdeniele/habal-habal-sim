@@ -402,15 +402,107 @@ def tricycle():
 
 # ---------------------------------------------------------------------------------------
 
+def wheels_for(p, ys, track, r, w, rim="Metal"):
+    for wy in ys:
+        for side in (-1, 1):
+            wheel(p, (side * track, wy, r), r, w, rim_mat=rim)
+
+
+def lights_for(p, front, rear, half, z):
+    for side in (-1, 1):
+        rbox(p, (side * half, front, z), (0.28, 0.06, 0.14), "HeadLight", bevel=0.02, segs=1)
+        rbox(p, (side * half, rear, z + 0.05), (0.16, 0.06, 0.22), "TailLight", bevel=0.02, segs=1)
+        rbox(p, (side * (half + 0.12), front - 0.02, z - 0.14), (0.1, 0.05, 0.05), "Signal", bevel=0.01, segs=1)
+    rbox(p, (0, front + 0.02, z - 0.24), (0.4, 0.02, 0.12), "Plate", bevel=0.0)
+    rbox(p, (0, rear - 0.02, z - 0.24), (0.4, 0.02, 0.12), "Plate", bevel=0.0)
+
+
+def van():
+    p = Part("van")
+    rbox(p, (0, 0.0, 0.88), (1.86, 4.5, 0.9), "Paint", bevel=0.16, segs=3)
+    rbox(p, (0, -0.2, 1.66), (1.8, 3.9, 0.72), "Paint", bevel=0.24, segs=3)
+    rbox(p, (0, 1.62, 1.58), (1.6, 0.3, 0.52), "Glass", bevel=0.05, segs=1, rot=(-26, 0, 0))
+    for side in (-1, 1):
+        for y, ln in ((0.9, 0.8), (-0.1, 0.95), (-1.2, 0.95)):
+            rbox(p, (side * 0.902, y, 1.68), (0.03, ln, 0.42), "Glass", bevel=0.01, segs=1)
+        rbox(p, (side * 0.935, 0.0, 1.1), (0.02, 4.2, 0.07), "Accent", bevel=0.0)
+        rbox(p, (side * 1.0, 1.75, 1.35), (0.12, 0.08, 0.2), "Trim", bevel=0.02, segs=1)
+    rbox(p, (0, -2.14, 1.68), (1.45, 0.03, 0.4), "Glass", bevel=0.01, segs=1)
+    rbox(p, (0, 2.24, 0.62), (1.88, 0.12, 0.2), "Trim", bevel=0.04, segs=1)
+    rbox(p, (0, -2.24, 0.62), (1.88, 0.12, 0.2), "Trim", bevel=0.04, segs=1)
+    lights_for(p, 2.27, -2.27, 0.66, 0.92)
+    wheels_for(p, (1.45, -1.45), 0.84, 0.33, 0.22)
+    return p.build()
+
+
+def multicab():
+    p = Part("multicab")
+    rbox(p, (0, 0.98, 1.12), (1.52, 1.3, 1.2), "Paint", bevel=0.2, segs=3)       # cab
+    rbox(p, (0, 1.6, 1.4), (1.3, 0.08, 0.5), "Glass", bevel=0.02, segs=1, rot=(-8, 0, 0))
+    for side in (-1, 1):
+        rbox(p, (side * 0.762, 1.0, 1.4), (0.02, 0.8, 0.44), "Glass", bevel=0.01, segs=1)
+        rbox(p, (side * 0.755, -0.65, 0.88), (0.06, 1.9, 0.42), "Paint", bevel=0.02, segs=1)
+        rbox(p, (side * 0.79, -0.65, 0.94), (0.01, 1.9, 0.08), "Accent", bevel=0.0)
+        for y in (0.25, -0.65, -1.55):
+            tube(p, (side * 0.72, y, 1.08), (side * 0.72, y, 1.9), 0.022, "Chrome", sides=6)
+        rbox(p, (side * 0.55, -0.65, 0.95), (0.3, 1.7, 0.1), "Seat", bevel=0.03, segs=1)
+    rbox(p, (0, -0.65, 0.68), (1.5, 1.9, 0.1), "Trim", bevel=0.02, segs=1)
+    rbox(p, (0, -0.65, 1.94), (1.56, 2.0, 0.08), "Paint", bevel=0.03, segs=1)   # canopy over the back
+    rbox(p, (0, 1.67, 0.7), (1.5, 0.1, 0.2), "Trim", bevel=0.04, segs=1)
+    lights_for(p, 1.68, -1.62, 0.5, 0.92)
+    wheels_for(p, (1.15, -1.1), 0.68, 0.28, 0.18)
+    return p.build()
+
+
+def truck():
+    p = Part("truck")
+    rbox(p, (0, 0.0, 0.7), (1.6, 6.0, 0.22), "Trim", bevel=0.02, segs=1)
+    rbox(p, (0, 2.25, 1.55), (2.2, 1.65, 1.55), "Paint", bevel=0.2, segs=3)      # cab
+    rbox(p, (0, 3.06, 1.92), (1.95, 0.08, 0.7), "Glass", bevel=0.02, segs=1, rot=(-5, 0, 0))
+    for side in (-1, 1):
+        rbox(p, (side * 1.102, 2.3, 1.95), (0.02, 1.0, 0.6), "Glass", bevel=0.01, segs=1)
+        rbox(p, (side * 1.2, 3.0, 1.8), (0.1, 0.1, 0.45), "Trim", bevel=0.02, segs=1)
+        rbox(p, (side * 1.145, -0.9, 1.9), (0.02, 3.9, 0.35), "Accent", bevel=0.0)
+        for k in range(9):
+            rbox(p, (side * 1.14, 0.9 - k * 0.47, 2.0), (0.015, 0.05, 1.75), "Metal", bevel=0.0)
+    rbox(p, (0, -0.95, 1.95), (2.26, 4.15, 2.1), "Plate", bevel=0.06, segs=1)     # cargo box
+    rbox(p, (0, 3.12, 0.82), (2.22, 0.18, 0.3), "Trim", bevel=0.05, segs=1)
+    rbox(p, (0, 3.09, 1.2), (1.3, 0.04, 0.3), "Chrome", bevel=0.01, segs=1)
+    lights_for(p, 3.22, -3.04, 0.82, 0.86)
+    wheels_for(p, (2.35, -1.55, -2.35), 0.98, 0.46, 0.28)
+    return p.build()
+
+
+def bus():
+    p = Part("bus")
+    rbox(p, (0, 0.0, 1.2), (2.42, 8.4, 1.5), "Paint", bevel=0.18, segs=3)
+    rbox(p, (0, 0.0, 2.42), (2.4, 8.4, 1.05), "Paint", bevel=0.24, segs=3)
+    for side in (-1, 1):
+        for k in range(8):
+            rbox(p, (side * 1.205, 3.1 - k * 0.92, 2.32), (0.02, 0.76, 0.72), "Glass", bevel=0.02, segs=1)
+        rbox(p, (side * 1.218, 0.0, 1.66), (0.02, 8.1, 0.2), "Accent", bevel=0.0)
+        rbox(p, (side * 1.218, 0.0, 1.38), (0.02, 8.1, 0.1), "Accent2", bevel=0.0)
+        rbox(p, (side * 1.34, 4.0, 2.2), (0.1, 0.12, 0.4), "Trim", bevel=0.02, segs=1)
+    rbox(p, (1.215, 3.45, 1.45), (0.02, 0.75, 1.9), "Glass", bevel=0.01, segs=1)  # door (right side)
+    rbox(p, (0, 4.2, 2.25), (2.1, 0.06, 0.95), "Glass", bevel=0.03, segs=1)
+    rbox(p, (0, 4.23, 2.82), (1.5, 0.04, 0.22), "Plate", bevel=0.01, segs=1)     # route sign
+    rbox(p, (0, -4.2, 2.35), (1.9, 0.05, 0.6), "Glass", bevel=0.02, segs=1)
+    rbox(p, (0, 4.24, 0.62), (2.44, 0.14, 0.28), "Trim", bevel=0.05, segs=1)
+    rbox(p, (0, -4.24, 0.62), (2.44, 0.14, 0.28), "Trim", bevel=0.05, segs=1)
+    lights_for(p, 4.3, -4.3, 0.9, 0.98)
+    wheels_for(p, (2.9, -2.6), 1.08, 0.48, 0.3)
+    return p.build()
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     make_materials()
     print("Building traffic:")
-    objs = [sedan(), hatch(), pickup(), jeepney(), tricycle(), motorbike()]
+    objs = [sedan(), hatch(), pickup(), jeepney(), tricycle(), motorbike(), van(), multicab(), truck(), bus()]
     os.makedirs(OUT_DIR, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT_DIR, "traffic.glb"), export_format="GLB")
     for i, o in enumerate(objs):        # spread out only in the .blend, for editing
-        o.location.x = i * 3.0
+        o.location.x = i * 3.4
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_DIR, "traffic.blend"))
     print("Saved:", OUT_DIR)
 

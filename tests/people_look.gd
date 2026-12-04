@@ -85,7 +85,7 @@ func _run() -> void:
 	for i in 3:
 		var nm := CharacterModel.new()
 		add_child(nm)
-		nm.build_look({"body": "female", "hair": "bun", "age": "old", "height": 1.0, "helmet": Color(0, 0, 0, 0),
+		nm.build_look({"body": "female", "hair": "bun", "height": 0.97, "helmet": Color(0, 0, 0, 0),
 			"model": "res://assets/characters/npc/nanay.glb"})
 		nm.position = Vector3(-1.1 + i * 1.1, 0.45 if i == 2 else 0.0, 0)
 		nm.rotation.y = [PI, PI * 0.5, PI * 0.7][i]

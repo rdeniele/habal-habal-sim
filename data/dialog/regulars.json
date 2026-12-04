@@ -1,0 +1,69 @@
+{
+  "_readme": "Regular passengers (suki). All lines are Hiligaynon. greetings = one per trust level. stories = one per level reached (levels 1-3), each line is [speaker, text]; speaker 'Ikaw' is the rider.",
+  "regulars": [
+    {
+      "id": "lorna", "name": "Manang Lorna", "kind": "vendor", "female": true, "pace": "steady",
+      "from_day": 1, "hours": [6.0, 18.0], "seed": 1101,
+      "message": "'Dong, hilway ka bala? Ikaw ang gusto ko maghatod sa akon.",
+      "greetings": [
+        "'Dong, buligi ako. Damo ako balaligya subong.",
+        "Ay, ikaw liwat! Maayo, kay mahalong ka magmaneho.",
+        "Suki! Ikaw gid ang ginahulat ko.",
+        "'Dong, kumusta ka? Nakapamahaw ka na bala?"
+      ],
+      "stories": [
+        [["Manang Lorna", "Salamat, 'Dong. Wala gid naguba ang akon paninda."], ["Manang Lorna", "Lorna ang ngalan ko. Kon hilway ka, ikaw ang pangitaon ko."], ["Ikaw", "Sige, Manang. Text lang."]],
+        [["Manang Lorna", "Kabalo ka, ang kita ko sa piaya, para sa eskwela sang akon mga bata."], ["Manang Lorna", "Kon indi ako maulihi, madamo ako sing mabaligya. Dako gid ang bulig mo."], ["Ikaw", "Kaupod ninyo ako, Manang."]],
+        [["Manang Lorna", "'Dong! Naka-graduate na ang akon kamagulangan!"], ["Manang Lorna", "May bahin ka sina. Pirme mo ako ginhatod nga luwas. Ari, piaya. Indi ka magbalibad!"], ["Ikaw", "Salamat gid, Manang. Nalipay ako para sa inyo."]]
+      ]
+    },
+    {
+      "id": "kristoff", "name": "Kristoff", "kind": "student", "female": false, "pace": "quick",
+      "from_day": 1, "hours": [7.0, 19.0], "seed": 2202,
+      "message": "Boss, may klase ako. Masundo mo bala ako?",
+      "greetings": [
+        "Boss, sa eskwelahan, dali-dali lang!",
+        "Uy, ikaw liwat! Ulihi naman ako, boss.",
+        "Idol! Ikaw lang gid ang makasalbar sa akon.",
+        "Pre, kumusta? Lakat na ta."
+      ],
+      "stories": [
+        [["Kristoff", "Kristoff gali ang ngalan ko. Salamat, wala ako naulihi."], ["Kristoff", "Kon may exam ako, ikaw ang tawgan ko, ha?"], ["Ikaw", "Sige, basta magtuon ka anay."]],
+        [["Kristoff", "Nahulog ako sa isa ka subject... wala pa kabalo si Mama."], ["Kristoff", "Nagaobra ako sa gab-i para makabulig sa balay."], ["Ikaw", "Isugid mo sa iya. Kag magpahuway ka man."]],
+        [["Kristoff", "Pre! Pasar ako! Nagsugid man ako kay Mama, kag ginhakos niya ako."], ["Kristoff", "Sang wala ako sing masugiran, nagpamati ka. Salamat gid."], ["Ikaw", "Nalipay gid ako para sa imo."]]
+      ]
+    },
+    {
+      "id": "dayen", "name": "Nurse Dayen", "kind": "nurse", "female": true, "pace": "steady",
+      "from_day": 2, "hours": [17.0, 10.0], "seed": 3303,
+      "message": "Magaduty na ako. Masundo mo ako, palihog?",
+      "greetings": [
+        "Sa ospital, palihog. Magasugod na ang akon duty.",
+        "Maayo kay ikaw. Kampante ako sa imo pagmaneho.",
+        "Suki, sa ospital liwat. Kapoy gid ako.",
+        "Abyan, salamat kay ari ka. Lakat na ta."
+      ],
+      "stories": [
+        [["Nurse Dayen", "Dayen ang ngalan ko. Damo ako nakita nga naaksidente sa motor."], ["Nurse Dayen", "Gani nagapili gid ako sang rider. Pasado ka."], ["Ikaw", "Salamat. Mahalong gid ako pirme."]],
+        [["Nurse Dayen", "May pasyente kami kagab-i nga wala namon naluwas."], ["Nurse Dayen", "Pasensya ha, wala lang ako sing masugiran."], ["Ikaw", "Okay lang. Mamati ako samtang nagabiyahe kita."]],
+        [["Nurse Dayen", "Gintanyagan ako sing obra sa luwas sang pungsod. Dako ang sweldo."], ["Nurse Dayen", "Pero diri lang ako anay. Kinahanglan ako sang Bacolod."], ["Ikaw", "Suwerte ang Bacolod sa imo."]]
+      ]
+    },
+    {
+      "id": "pacing", "name": "Lola Pacing", "kind": "lola", "female": true, "pace": "gentle",
+      "from_day": 3, "hours": [6.0, 17.0], "seed": 4404,
+      "message": "Apo, maghatod ka anay sa akon. Hulaton ta ka.",
+      "greetings": [
+        "'Dong, hinay-hinay lang, ha? Tigulang na ako.",
+        "Ay, ang mabuot nga rider! Buligi ako sakay.",
+        "Ikaw gid ang gusto ko maghatod sa akon.",
+        "Apo, nag-abot ka na. Nagluto ako para sa imo."
+      ],
+      "stories": [
+        [["Lola Pacing", "Ako si Lola Pacing. Nahadlok ako sa motor sang una."], ["Lola Pacing", "Pero sa imo, daw nagapungko lang ako sa balay."], ["Ikaw", "Hinayan ko gid para sa inyo, La."]],
+        [["Lola Pacing", "Ang akon bana sang una, drayber sang traysikol."], ["Lola Pacing", "Pirme niya ginasiling, ang pasahero indi kargamento."], ["Ikaw", "Maalam siya, La. Dumdumon ko ina."]],
+        [["Lola Pacing", "Apo, ako lang isa sa balay. Ang akon mga bata, sa Manila na."], ["Lola Pacing", "Kon makita ta ka, daw may kaupod ako liwat."], ["Ikaw", "Ari lang ako, La. Bisitahon ta kamo."]]
+      ]
+    }
+  ]
+}

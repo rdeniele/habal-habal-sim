@@ -8,6 +8,11 @@ Every third-party asset used in the game must be listed here with its license.
 ## Made in code (original, no third-party assets)
 - Characters: original body-part kit modeled with a Blender script (`tools/blender/make_character_kit.py`,
   Blender is GPL; the models it makes are ours), faces and clothes painted in code.
+- Detailed people (both riders, Nanay, vendors, enforcers, customers, the other street people,
+  pedestrians, fellow riders, the billionaire): built, painted and rigged by
+  `tools/blender/make_sheet_people.py`.
+- Billboard adverts are drawn in code (`scenes/world/billboards.gd`). Their brands are made up, except
+  the Acqron board, which uses wording from https://www.acqron.com/.
 - Other 3D models are built in code from boxes/cylinders (original), including the stylized
   San Sebastian Cathedral, Public Plaza bandstand and Provincial Capitol.
 - Pixel textures (facades, roofs, asphalt, sidewalk, grass, water) are generated in code (original).

@@ -28,6 +28,43 @@ const TIP_CHANCE_5_STAR: float = 0.25
 const TIP_MIN: int = 10
 const TIP_MAX: int = 50
 
+# --- Regular passengers (suki) ---------------------------------------------
+const REGULAR_CHANCE: float = 0.35          # chance a booking is a regular who hasn't ridden today
+const REGULAR_MAX_PICKUP_M: float = 1500.0  # they only book when you're this close (city blocks)
+const TRUST_LEVELS: Array = [15, 45, 80]    # trust needed for Kilala, Suki, Abyan
+const TRUST_BY_STARS: Array = [-12, -8, 1, 5, 9]   # trust change for 1..5 stars
+const TRUST_CANCEL: int = -6
+const TRUST_CRASH: int = -20
+const TRUST_TIPS: Array = [0, 10, 30, 60]   # extra tip per level on 4-5 star rides
+const PERSONAL_FARE_MULTIPLIER: float = 1.25
+const PERSONAL_ACCEPT_SECONDS: float = 25.0
+
+# --- City days (rain, flood, roadworks, traffic, MassKara) -----------------
+const CITY_DAY_FORCE: String = ""   # testing: "rain", "flood", "roadworks", "traffic", "festival"
+const CITY_DAY_WEIGHTS: Dictionary = {"normal": 45, "rain": 18, "flood": 9, "roadworks": 11, "traffic": 11, "festival": 6}
+const CITY_DAY_FARE: Dictionary = {"rain": 1.2, "flood": 1.35, "traffic": 1.15, "festival": 1.3}
+const ZONE_SIZE: Dictionary = {"flood": [4, 60.0], "roadworks": [4, 40.0], "traffic": [3, 120.0], "festival": [1, 130.0]}   # [how many, radius m]
+const ZONE_GPS_PENALTY: Dictionary = {"flood": 4.0, "roadworks": 3.0, "traffic": 2.5, "festival": 3.0}
+const ZONE_SPEED_CAP_KMH: Dictionary = {"flood": 18.0, "roadworks": 25.0, "festival": 25.0}
+const CITY_DAY_BOOKING_WAIT: Dictionary = {"rain": 1.7, "flood": 2.2}   # fewer people book in the rain
+const WET_GRIP: float = 0.65            # braking and steering on wet roads (1.0 = dry)
+const WET_TRAFFIC_SPEED: float = 0.8
+const JAM_TRAFFIC_SPEED: float = 0.35   # NPC speed inside a bad area
+const WET_SAFE_KMH: float = 55.0        # faster than this in the rain scares passengers
+const ZONE_SAFE_KMH: float = 15.0       # faster than this through flood / roadworks scares them
+const ROUGH_COMFORT_PER_SECOND: float = 2.5
+const FORECAST_HOUR: float = 18.0       # evening warning about tomorrow
+
+# --- Riding challenges (optional goals; never change ratings) ---------------
+const CHALLENGE_GOALS: Dictionary = {"smooth": [5, 25, 75], "overtake": [15, 75, 200],
+	"efficient": [5, 25, 75], "streak": [5, 15, 30], "stunt": [200, 1000, 3000]}
+const CHALLENGE_REWARDS: Array = [200, 600, 1500]   # Bronze, Silver, Gold (once each)
+const SMOOTH_COMFORT: float = 90.0
+const EFFICIENT_ROUTE_RATIO: float = 1.15   # ride at most 15% farther than the GPS route
+const OVERTAKE_GAP: float = 0.55            # meters from the vehicle's side to your center
+const OVERTAKE_MAX_KMH: float = 70.0
+const CHALLENGE_BUMP_IMPACT: float = 3.0    # m/s: a harder bump ends the safe streak
+
 # --- Bookings --------------------------------------------------------------
 const BOOKING_ACCEPT_SECONDS: float = 15.0
 ## Seconds between booking requests when your rating is 5.0 (random in this range).
@@ -113,3 +150,13 @@ static func format_peso(amount: int) -> String:
 		if count % 3 == 0 and i > 0:
 			out = "," + out
 	return ("-₱" if amount < 0 else "₱") + out
+
+
+# The billionaire (a rare passenger and a rare face on the sidewalk)
+const BILLIONAIRE_BOOKING_CHANCE := 0.08
+const BILLIONAIRE_WALKING_CHANCE := 0.04   # per new pedestrian, only one at a time
+const BILLIONAIRE_TIP_MIN := 1000          # tipped for a 4 or 5 star ride
+const BILLIONAIRE_TIP_MAX := 5000
+const BILLIONAIRE_VIP_CHANCE := 0.5         # his bookings that are a VIP drive to the Acqron office
+const VIP_BONUS := 1500                     # 4 or 5 stars
+const VIP_SMOOTH_BONUS := 1000              # on top, for a really smooth ride

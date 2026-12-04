@@ -23,6 +23,7 @@ const CITY_SEED := 20261125   # same seed = same city every time
 const SPECIAL_LOTS := {
 	"3,3,1,0": "home",
 	"2,3,1,0": "motor_shop",
+	"4,3,1,0": "repair_shop",
 	"5,3,1,0": "gas_station",
 	"3,2,1,2": "clinic",
 	"1,5,1,0": "driving_school",
@@ -366,8 +367,8 @@ func _build_special(id: String, lc: Vector3, front_z: float) -> void:
 				_add_collider(fc, Vector3(5.0, 1.0, 0.15))
 			label_pos = pos + Vector3(0, size.y + 2.0, 0)
 
-		"motor_shop":
-			display_name = "Motor Shop"
+		"motor_shop", "repair_shop":
+			display_name = "Motor Shop" if id == "motor_shop" else "Kuya Bert Motorcycle Repair"
 			var size := Vector3(11.0, 4.5, 9.0)
 			var pos := Vector3(lc.x, 0, front_edge - front_z * (size.z * 0.5 + 0.3))
 			_add_building(pos, size, Color("#3d8bd9"), Color("#9aa5ab"), 99)

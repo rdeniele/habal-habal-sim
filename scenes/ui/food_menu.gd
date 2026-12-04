@@ -7,7 +7,9 @@ signal item_chosen(item: Dictionary)
 signal closed
 
 var _info: Label
+var title: Label   # which store you are buying from
 var _list: VBoxContainer
+var storage_mode := false
 
 
 func _ready() -> void:
@@ -26,7 +28,7 @@ func _ready() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	add_child(col)
-	var title := Label.new()
+	title = Label.new()
 	title.text = "Sari-sari store"
 	title.add_theme_font_size_override("font_size", 22)
 	col.add_child(title)
@@ -45,27 +47,43 @@ func _ready() -> void:
 	visible = false
 
 
-func open_menu() -> void:
+func open_menu(store_name: String = "Sari-sari store") -> void:
+	storage_mode = false
+	title.text = store_name
+	_refresh()
+	visible = true
+	_center_on_screen.call_deferred()
+
+
+func open_storage() -> void:
+	storage_mode = true
+	title.text = "Motorcycle storage box"
 	_refresh()
 	visible = true
 	_center_on_screen.call_deferred()
 
 
 func _refresh() -> void:
-	_info.text = "Wallet %s   ·   Food %d%%  ·  Water %d%%  ·  Energy %d%%" % [
-		Economy.format_peso(GameState.money), int(GameState.hunger), int(GameState.thirst), int(GameState.energy)]
+	if storage_mode:
+		_info.text = "Choose an item to use · %d / %d stored" % [GameState.motor_storage.size(), Upgrades.storage_capacity()]
+	else:
+		_info.text = "Wallet %s   ·   Food %d%%  ·  Water %d%%  ·  Energy %d%%" % [
+			Economy.format_peso(GameState.money), int(GameState.hunger), int(GameState.thirst), int(GameState.energy)]
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
-	var items: Array = Economy.FOOD_ITEMS
+	var items: Array = GameState.motor_storage if storage_mode else Economy.FOOD_ITEMS
+	if storage_mode and items.is_empty():
+		_info.text = "The box is empty. Buy food or drinks at a store to stock it."
 	for i in items.size():
 		var item: Dictionary = items[i]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size.y = 36
-		b.text = "[%d]  %s   %s   %s" % [i + 1, item["name"], Economy.format_peso(int(item["price"])), _effects(item)]
-		b.disabled = int(item["price"]) > GameState.money
+		var details := " · " + _effects(item) if storage_mode else "   " + Economy.format_peso(int(item["price"])) + "   " + _effects(item)
+		b.text = "[%d]  %s%s" % [i + 1, item["name"], details]
+		b.disabled = not storage_mode and int(item["price"]) > GameState.money
 		var idx := i
 		b.pressed.connect(func() -> void: choose(idx))
 		_list.add_child(b)
@@ -78,10 +96,15 @@ func _center_on_screen() -> void:
 
 
 func choose(index: int) -> void:
-	var items: Array = Economy.FOOD_ITEMS
+	var items: Array = GameState.motor_storage if storage_mode else Economy.FOOD_ITEMS
 	if not visible or index < 0 or index >= items.size():
 		return
 	var item: Dictionary = items[index]
+	if storage_mode:
+		GameState.motor_storage.remove_at(index)
+		item_chosen.emit({"_storage_use": true, "item": item})
+		_refresh()
+		return
 	if int(item["price"]) > GameState.money:
 		return
 	item_chosen.emit(item)

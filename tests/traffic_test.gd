@@ -319,7 +319,7 @@ func _run() -> void:
 				red_time += 0.5
 		traffic._clock = saved
 		print("  one direction is red %.0f s out of every %.0f s" % [red_time, Traffic.CYCLE])
-		_check(red_time >= 55.0 and red_time <= 65.0, "red light lasts about 1 minute")
+		_check(red_time >= 13.0 and red_time <= 16.0, "red light lasts about 15 seconds")
 
 	# --- Traffic light countdown timers ---------------------------------------------------
 	var lid := -1

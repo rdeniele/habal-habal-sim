@@ -34,9 +34,9 @@ const MALE_NAMES := ["Jun-jun", "Carlo", "Mark", "Paolo", "Rommel", "Tonton", "D
 ## Is this passenger type a woman, a man, or either (random)?
 static func is_female_for(kind: String, rng: RandomNumberGenerator) -> bool:
 	match kind:
-		"tita", "lola":
+		"tita", "lola", "buntis":
 			return true
-		"worker", "seaman":
+		"worker", "seaman", "billionaire":
 			return false
 	return rng.randf() < 0.5
 
@@ -57,7 +57,7 @@ func build(rng: RandomNumberGenerator, passenger_name: String, kind: String = ""
 	name = "Passenger_" + passenger_name
 	model = CharacterModel.new()
 	add_child(model)
-	var look := CharacterModel.random_look(rng, female, kind)
+	var look := CharacterModel.billionaire_look() if kind == "billionaire" else CharacterModel.random_look(rng, female, kind)
 	look["helmet"] = Color(HELMETS[rng.randi() % HELMETS.size()])
 	model.build_look(look)
 	model.set_helmet(false)   # the rider hands them a spare helmet when they get on
@@ -184,6 +184,7 @@ func get_off_and_leave(new_parent: Node, at: Vector3, walk_target: Vector3) -> v
 	rotation = Vector3.ZERO
 	model.pose_stand()
 	model.set_helmet(false)   # gives the helmet back
+	model.set_raincoat(false) # and the raincoat
 	_target = walk_target
 	_t = 0.0
 	state = State.LEAVING

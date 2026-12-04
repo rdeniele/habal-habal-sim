@@ -408,4 +408,5 @@ def main():
     print("Saved:", OUT_DIR)
 
 
-main()
+if __name__ == "__main__":
+    main()
