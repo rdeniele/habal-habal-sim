@@ -7,7 +7,7 @@ const LOT_HALF := 12.0          # the lot is 24 x 24 meters
 const STEPS: Array = ["Foundation", "Walls", "Roof", "Rooms"]
 
 const DESIGNS: Array = [
-	{"id": "kubo", "name": "Bahay kubo", "prices": [5000, 8000, 7000, 5000],
+	{"id": "kubo", "name": "Bahay kubo", "prices": [14000, 26000, 22000, 18000],
 		"size": Vector2(7, 6), "floors": 1, "wall": "#c49a55", "roof": "#8a6a2f", "flat": false},
 	{"id": "concrete", "name": "Small concrete house", "prices": [70000, 120000, 90000, 70000],
 		"size": Vector2(9, 7), "floors": 1, "wall": "#e8e1d3", "roof": "#a8433a", "flat": false},
