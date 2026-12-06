@@ -21,7 +21,7 @@ const W := 320.0
 const H := 620.0
 ## [app id, name under the icon, icon color]
 const APPS := [["sakay", "Sakay", "#14a39a"], ["maps", "Maps", "#2e9e55"], ["tracker", "Tracker", "#e8862e"],
-	["news", "Balita", "#3a78d8"]]
+	["news", "News", "#3a78d8"]]
 const TEAL := Color("#14a39a")
 const TEAL_DARK := Color("#0e7c75")
 const INK := Color("#1d2733")

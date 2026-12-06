@@ -5,10 +5,13 @@ extends Node3D
 ## fight, so you can see what you're doing. They fade away when you stop fighting.
 
 const SHOW_AFTER_ACTION := 2.0   # seconds the hands stay up after your last punch/block
+const ARM_ROLL := PI * 0.5   # each cut-out arm is turned this far about its length: back of the hand up, thumbs inward
 const FIST_SIZE := Vector3(1.7, 1.45, 1.35)   # chunky fists in a fight (they read from your eyes)
 
 var _arms: Array[Node3D] = []    # [left, right] pivots
 var _visible_time := 0.0
+var _item: Node3D = null       # what you are eating or drinking, held in the right hand
+var _item_art := ""
 var _bob := 0.0
 
 
@@ -53,7 +56,7 @@ func _build_from_model(look: Dictionary) -> bool:
 			var body := node as MeshInstance3D
 			if body.skin == null:
 				continue
-			var mesh := SkinCut.arm(body, skel, "Left" if side < 0.0 else "Right")
+			var mesh := SkinCut.arm(body, skel, "Left" if side < 0.0 else "Right", side * ARM_ROLL)
 			if mesh.get_surface_count() == 0:
 				continue
 			var arm := MeshInstance3D.new()
@@ -121,6 +124,31 @@ func _add_upper_sleeve(pivot: Node3D, mesh: ArrayMesh) -> void:
 	pivot.add_child(sleeve)
 
 
+## First person eating / drinking: the right hand holds the food and brings it up to your mouth,
+## stays there, then lowers it again. `p` 0..1, `art` is the item's picture key.
+func eat(p: float, drink: bool, art: String) -> void:
+	if _arms.is_empty():
+		return
+	visible = true
+	_visible_time = 0.0
+	_arms[0].visible = false
+	var hand: Node3D = _arms[1]
+	if _item == null or _item_art != art:
+		if _item != null:
+			_item.queue_free()
+		_item = ItemArt.build(art)
+		_item.scale = Vector3.ONE * 0.11
+		_item.position = Vector3(0.0, 0.015, -0.09)
+		hand.add_child(_item)
+		_item_art = art
+	_item.visible = true
+	var up := smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.82, 1.0, p))
+	var chew := 0.0 if drink else sin(p * 38.0) * 0.012 * up
+	hand.scale = Vector3.ONE
+	hand.position = Vector3(0.16, -0.24, -0.45).lerp(Vector3(0.04, -0.07 + chew, -0.24), up)
+	hand.rotation = Vector3(-0.35, 0.25, 0.0).lerp(Vector3(0.75 if drink else 0.45, 0.1, 0.0), up)
+
+
 ## First person petting: only the right hand, moving back and forth over the animal.
 func stroke(t: float) -> void:
 	if _arms.is_empty():
@@ -160,6 +188,8 @@ func update_pose(allowed: bool, in_fight: bool, punch_t: float, right: bool, blo
 	if _arms.is_empty():
 		return
 	_arms[0].visible = true
+	if _item != null:
+		_item.visible = false
 	if not allowed:
 		visible = false
 		_visible_time = 0.0

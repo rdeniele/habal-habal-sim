@@ -175,11 +175,14 @@ func _spawn_one(center: Vector3) -> void:
 			continue
 		var b: int = nb[_rng.randi() % nb.size()]
 		var fraction := _rng.randf_range(0.0, 0.85)
-		var spawn_pos := TrafficVehicle.lane_position(g, a, b, fraction)
+		var lane := _rng.randi() % g.lanes(a, b)
+		var spawn_pos := TrafficVehicle.lane_position(g, a, b, fraction, lane)
 		var distance := spawn_pos.distance_to(Vector3(center.x, 0, center.z))
 		if distance < SPAWN_MIN or distance > SPAWN_MAX or _occupied(spawn_pos, 14.0):
 			continue
 		var v := TrafficVehicle.new()
+		v.lane = lane
+		v.owner_id = _rng.randi() | 1   # the driver: the one with the key
 		add_child(v)
 		v.setup(self, _rng, a, b, fraction)
 		v.cut_off.connect(func() -> void: vehicle_cut_off.emit(v))
@@ -252,6 +255,49 @@ func gap_ahead(v: TrafficVehicle, max_d: float) -> float:
 		best = minf(best, pa - v.length * 0.5 - 1.0)
 	if pedestrians != null:
 		best = minf(best, pedestrians.gap_ahead(p, f, right, v.length, max_d))
+	return best
+
+
+## Is lane `shift` meters to the side of `v` free to move into (nothing beside or just ahead)?
+func lane_free(v: TrafficVehicle, shift: float) -> bool:
+	var f := v.forward()
+	var right := Vector3(-f.z, 0, f.x)
+	var p := v.global_position + right * shift
+	for o in vehicles:
+		if o == v or not is_instance_valid(o):
+			continue
+		var rel := o.global_position - p
+		if absf(rel.dot(right)) > 1.6:
+			continue
+		var along := rel.dot(f)
+		if along > -(v.length + 4.0) and along < v.length + 10.0:
+			return false
+	var pp := player_pos() - p
+	return absf(pp.dot(right)) > 1.6 or absf(pp.dot(f)) > v.length + 6.0
+
+
+## Distance to the nearest zebra crossing ahead of `v` that someone is on (or waiting at),
+## on this road piece or the next one. `max_d` = nothing there.
+func crossing_gap(v: TrafficVehicle, max_d: float) -> float:
+	var g := world.road_graph
+	if g.crossings.is_empty():
+		return max_d
+	var best := max_d
+	var f := v.forward()
+	for cr in g.crossings_near(v.global_position, max_d + 4.0):
+		if int(cr["users"]) <= 0:
+			continue
+		var rel: Vector3 = cr["pos"] - v.global_position
+		var along := rel.dot(f)
+		if along < v.length * 0.5 + 0.3 or along > max_d:
+			continue   # (already rolling over it: keep going and clear it)
+		# on our road (the crossing runs across our way), not a side street
+		var cross_dir: Vector3 = cr["along"]
+		if absf(cross_dir.dot(f)) < 0.7:
+			continue
+		if absf(rel.dot(Vector3(-f.z, 0, f.x))) > float(cr["half"]) + 1.0:
+			continue
+		best = minf(best, along - 1.6)
 	return best
 
 

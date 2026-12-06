@@ -68,16 +68,16 @@ func _alert(k: String) -> String:
 
 func report() -> String:
 	var next := forced if forced != "" else kind_for(GameState.day + 1)
-	return "SUBONG: %s\n%s\n\nBUWAS: %s\n%s" % [title(kind), _alert(kind), title(next), _alert(next)]
+	return "TODAY: %s\n%s\n\nTOMORROW: %s\n%s" % [title(kind), _alert(kind), title(next), _alert(next)]
 
 
-## Phone button "BALITA".
+## Phone button "NEWS".
 func show_news() -> void:
 	_show_on_phone(report())
 
 
 func _show_on_phone(text: String) -> void:
-	game.hud.phone.show_app("Balita", Color("#3a78d8"), "Balita sa Bacolod", text)
+	game.hud.phone.show_app("News", Color("#3a78d8"), "Bacolod News", text)
 
 
 func _phone_busy() -> bool:

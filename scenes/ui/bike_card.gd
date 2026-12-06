@@ -1,8 +1,8 @@
 class_name BikeCard
 extends ColorRect
 ## The card you see when you press E at a bike in the Motor Shop showroom:
-## a picture, the name, price and stats, a color to pick, and Bakal (Buy).
-## If you don't have enough money it says "Kulang ang kwarta" instead.
+## a picture, the name, price and stats, a color to pick, and Buy.
+## If you don't have enough money it says ""Not enough money" instead.
 ## Only shows the choice; the game pays and delivers the bike (game.gd `_buy_bike`).
 
 signal buy(motor_id: String, color_index: int)
@@ -119,12 +119,12 @@ func _rebuild() -> void:
 		if _note != "":
 			UiStyle.label(price_col, _note, 13, UiStyle.MUTED)
 	else:
-		UiStyle.label(price_col, "Kulang ang kwarta! (Not enough money: %s short)" % Economy.format_peso(price - _money),
+		UiStyle.label(price_col, "Not enough money: %s short" % Economy.format_peso(price - _money),
 			14, Color("#ff6b6b"))
 	var back := UiStyle.button(row, "Balik  (Back)")
 	back.custom_minimum_size.x = 130
 	back.pressed.connect(close_card)
-	var buy_btn := UiStyle.button(row, "Bakal  (Buy)", true, "check")
+	var buy_btn := UiStyle.button(row, "Buy", true, "check")
 	buy_btn.custom_minimum_size.x = 150
 	buy_btn.disabled = not can_afford()
 	buy_btn.pressed.connect(func() -> void: buy.emit(motor_id, color_index))

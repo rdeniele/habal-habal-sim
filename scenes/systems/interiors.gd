@@ -1,8 +1,8 @@
 class_name Interiors
 extends Node
-## Doors you can walk through. Near the door of an enterable place you see "[E]  Sulod":
+## Doors you can walk through. Near the door of an enterable place you see "[E]  Enter":
 ## E fades to black and puts you in that place's room (an InteriorRoom, built the first time
-## and kept far outside the city). E at the door inside ("[E]  Gawas") brings you back out,
+## and kept far outside the city). E at the door inside ("[E]  Exit") brings you back out,
 ## standing in front of the door.
 ##
 ## Which places have a room: ROOMS below (place type -> room kind). Things to use inside a
@@ -38,7 +38,9 @@ func setup(world: Node, player: Player, cam: Node, hud: Node) -> void:
 	_cam = cam
 	_hud = hud
 	var rect: Rect2 = world.get_map_rect()
-	_base = Vector3(rect.end.x + 900.0, 0.0, rect.get_center().y)
+	# up in the air too: out there the city's ground plane is at the same height as a room's floor,
+	# and the two fight over the pixels (the grass flashing through the shop floor)
+	_base = Vector3(rect.end.x + 900.0, 40.0, rect.get_center().y)
 
 
 ## The enterable place whose door you're standing at (or {}).
@@ -54,20 +56,20 @@ func door_near(pos: Vector3) -> Dictionary:
 	return {}
 
 
-## What the HUD should say: inside, the exit or the thing next to you; outside, "Sulod".
+## What the HUD should say: inside, the exit or the thing next to you; outside, "Enter".
 func prompt() -> String:
 	if busy:
 		return ""
 	if inside:
 		var local := room.to_local(_player.global_position)
 		if room.at_exit(local):
-			return "[E]  Gawas  (Exit)"
+			return "[E]  Exit"
 		var spot := room.spot_at(local)
 		return str(spot["prompt"]) if not spot.is_empty() else ""
 	var p := door_near(_player.global_position)
 	if p.is_empty() or _player.state != Player.State.ON_FOOT:
 		return ""
-	return "[E]  Sulod  (%s)" % p["name"]
+	return "[E]  Enter  (%s)" % p["name"]
 
 
 ## E: go in, come out, or use the thing next to you. True if it did something.

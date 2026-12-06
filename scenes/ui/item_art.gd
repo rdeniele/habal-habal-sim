@@ -69,15 +69,7 @@ static func build(key: String) -> Node3D:
 static func _motor(id: String, paint: Color) -> Node3D:
 	var path := Motorcycle._path_for(Motors.get_motor(id))
 	var model := (load(path) as PackedScene).instantiate() as Node3D
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = paint
-	mat.roughness = 0.4
-	for node in model.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		for i in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(i)
-			if m != null and m.resource_name == "Paint":
-				mi.set_surface_override_material(i, mat)
+	Motorcycle.dress_model(model, Motorcycle.paint_material(paint))
 	return model
 
 

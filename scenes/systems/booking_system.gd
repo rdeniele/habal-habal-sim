@@ -199,7 +199,7 @@ func _physics_process(delta: float) -> void:
 			_next_request_in -= delta
 			if GameState.energy <= 0.0:
 				stage = Stage.BREAK
-				phone.show_message("Pahuway anay", "Kapoy ka na gid. Pahuway kag kaon ukon inom anay antes magbalik sa trabaho.")
+				phone.show_message("Take a break", "You're exhausted. Rest, eat or drink before going back to work.")
 				_refresh_last_ride_button()
 			elif _next_request_in <= 0.0:
 				_make_request()
@@ -310,7 +310,7 @@ func toggle_break() -> void:
 		stage = Stage.BREAK
 		phone.set_status_text(" ☕ ON BREAK ")
 		phone.show_message("On break", "No bookings while you rest. Eat, drink, or stand still on foot to recover energy. Tap END BREAK when ready.")
-		hud.show_toast("On break. Pahuway anay! (Rest a while)", 2.5)
+		hud.show_toast("On break. Rest a while.", 2.5)
 	_refresh_last_ride_button()
 
 
@@ -621,7 +621,7 @@ func _on_passenger_reached_motor() -> void:
 	motor.attach_passenger(_passenger)
 	if raining:
 		_passenger.model.set_raincoat(true, Color("#3a86ff"))
-		hud.show_toast("Ginpahuram mo sang kapote ang pasahero.", 2.5)
+		hud.show_toast("You covered your passenger with a raincoat.", 2.5)
 	stage = Stage.TO_DROPOFF
 	_trip_time = 0.0
 	_moving_seconds = 0.0

@@ -68,7 +68,7 @@ func _enter_tree() -> void:
 	# --- Menus / UI ---
 	_keys("phone", [KEY_TAB])
 	_buttons("phone", [JOY_BUTTON_BACK])
-	_keys("inventory", [KEY_I])
+	_keys("inventory", [KEY_I, KEY_B])
 	# House edit mode (inside your house)
 	_keys("edit_mode", [KEY_B])
 	_keys("edit_rotate", [KEY_R])
@@ -91,6 +91,10 @@ func _enter_tree() -> void:
 
 	# --- Debug (handy while building the game) ---
 	_keys("debug_respawn", [KEY_F8])
+	_keys("debug_view", [KEY_F3])   # show walkways, crossings, people's paths and colliders
+
+	# --- Helmet ---
+	_keys("helmet", [KEY_G])
 
 
 func _ensure(action: StringName) -> void:

@@ -35,6 +35,10 @@ const REASONS := {
 	"bump": "Bumped a pedestrian",
 	"fighting": "Fighting in public / alarms and scandals",
 	"evading": "Evading a traffic enforcer",
+	"break_in": "Breaking in (theft)",
+	"car_theft": "Riding a stolen motorbike",
+	"assault": "Assault (the person you fought called the police)",
+	"no_helmet": "Riding without a helmet (RA 10054)",
 }
 
 var world: GameWorld
@@ -56,6 +60,9 @@ var _rng := RandomNumberGenerator.new()
 var _t := 0.0
 var offenses: Array[String] = []   # what you're wanted for (shown under the stars)
 var pull_over := {}                 # enforcer waiting for you to stop: {"enforcer", "reason", "time"}
+var foot_cops: Array[PoliceFoot] = []   # officers running after you on foot
+var last_seen := Vector3.INF        # where the police last saw you (the search area's middle)
+var seen_now := false               # a unit / officer can see you right now
 var _red_entry := {}                # entered a crossing on red: decide when we leave (right turn = ok)
 
 
@@ -84,6 +91,7 @@ func _physics_process(delta: float) -> void:
 	_animate_enforcers()
 	if player.state == Player.State.RIDING:
 		_check_red_light()
+		_check_helmet()
 	_update_pull_over(delta)
 	_update_chase(delta)
 
@@ -210,7 +218,7 @@ func violation(reason: String, pos: Vector3, at_signal: int = -1) -> void:
 			if reason == "fighting" or not _witnessed(pos) or _rng.randf() > (0.6 if reason == "reckless" else 0.3):
 				return
 			stars = 1
-			hud.show_toast("May nakakita! Someone saw that and called the police!", 3.0)
+			hud.show_toast("Someone saw that and called the police!", 3.0)
 		_cooldowns[reason] = 6.0
 		_whistle()
 		add_wanted(stars, reason)
@@ -221,8 +229,10 @@ func violation(reason: String, pos: Vector3, at_signal: int = -1) -> void:
 	_whistle()
 	e.look_at(Vector3(pos.x, e.global_position.y, pos.z), Vector3.UP)
 	pull_over = {"enforcer": e, "reason": reason, "time": PULL_OVER_TIME}
+	var what := "beat the red light" if reason == "red_light" else (
+		"riding without a helmet" if reason == "no_helmet" else str(REASONS[reason]).to_lower())
 	hud.show_toast("PRRT! An enforcer saw you %s!\nPull over next to him to take the ticket (%s)... or run for it!" % [
-		"beat the red light" if reason == "red_light" else str(REASONS[reason]).to_lower(), Economy.format_peso(_fine_for(reason))], 4.5)
+		what, Economy.format_peso(_fine_for(reason))], 4.5)
 
 
 func catch_npc_red_light(v: TrafficVehicle, signal_id: int, pos: Vector3) -> void:
@@ -272,7 +282,7 @@ func _give_ticket(reason: String) -> void:
 	GameState.add_money(-fine)   # can go below zero: that's debt you work off
 	GameState.today["fines"] = int(GameState.today.get("fines", 0)) + fine
 	GameState.tickets += 1
-	hud.show_toast("TICKET: %s  -%s\nSalamat sa kooperasyon! (Thanks for cooperating)%s" % [REASONS[reason], Economy.format_peso(fine),
+	hud.show_toast("TICKET: %s  -%s\nThanks for cooperating%s" % [REASONS[reason], Economy.format_peso(fine),
 		"\nYour wallet is negative: keep working to pay it off!" if GameState.money < 0 else ""], 4.5)
 	ticketed.emit(reason, fine)
 
@@ -290,6 +300,32 @@ func _witnessed(pos: Vector3) -> bool:
 		if is_instance_valid(p) and p.global_position.distance_to(pos) < WITNESS_DIST and p.knocked <= 0.0:
 			return true
 	return false
+
+
+## No helmet on the motor: an enforcer who sees it pulls you over (config: WorldRules.NO_HELMET_TICKET).
+func _check_helmet() -> void:
+	if not WorldRules.NO_HELMET_TICKET or GameState.helmet == "head" or float(_cooldowns.get("no_helmet", 0.0)) > 0.0:
+		return
+	var here := motor.global_position
+	var e := _nearest_enforcer(here, WorldRules.NO_HELMET_SIGHT)
+	if e != null and NpcMover.can_see(self, e.global_position, here):
+		violation("no_helmet", here)
+
+
+## Can police or an enforcer near `pos` see it? (for crimes like breaking in)
+func sees(pos: Vector3, radius: float) -> bool:
+	var e := _nearest_enforcer(pos, radius)
+	if e != null and NpcMover.can_see(self, e.global_position, pos):
+		return true
+	var u := _nearest_unit(pos, radius)
+	return u != null and NpcMover.can_see(self, u.global_position, pos)
+
+
+## The search area on the map while you hide: {"pos", "radius"} or {}.
+func search_area() -> Dictionary:
+	if wanted <= 0 or last_seen == Vector3.INF:
+		return {}
+	return {"pos": last_seen, "radius": float(WorldRules.SEARCH_RADIUS[wanted]), "seen": seen_now}
 
 
 ## Enforcer positions for the minimap.
@@ -311,6 +347,7 @@ func add_wanted(stars: int, reason: String) -> void:
 	var before := wanted
 	wanted = mini(3, maxi(wanted + 1, stars) if wanted > 0 else stars)
 	_unseen = 0.0
+	last_seen = traffic.player_pos()   # the police start looking where it was reported
 	var text: String = REASONS.get(reason, reason)
 	if not offenses.has(text):
 		offenses.append(text)
@@ -328,10 +365,16 @@ func clear_wanted() -> void:
 	offenses.clear()
 	_unseen = 0.0
 	_catch = 0.0
+	last_seen = Vector3.INF
+	seen_now = false
 	for u in units:
 		if is_instance_valid(u):
 			u.queue_free()
 	units.clear()
+	for c in foot_cops:
+		if is_instance_valid(c):
+			c.queue_free()
+	foot_cops.clear()
 	wanted_changed.emit(0)
 
 
@@ -351,26 +394,47 @@ func _update_chase(delta: float) -> void:
 	if wanted <= 0:
 		return
 	var me := traffic.player_pos()
-	# one unit per star, coming from 120-200 m away on the roads
+	if last_seen == Vector3.INF:
+		last_seen = me
+	# one motorbike per star (plus a patrol car from 2 stars), coming from 120-200 m away on the roads
 	units = units.filter(func(u: PoliceUnit) -> bool: return is_instance_valid(u))
-	while units.size() < wanted:
-		var u := _spawn_unit(me)
+	var want_cars: int = WorldRules.POLICE_CARS[wanted]
+	var cars := units.filter(func(u: PoliceUnit) -> bool: return u.is_car).size()
+	while units.size() < wanted + want_cars:
+		var u := _spawn_unit(me, cars < want_cars)
 		if u == null:
 			break
+		if u.is_car:
+			cars += 1
 		units.append(u)
-	# out of sight long enough -> lost them
-	var nearest := _nearest_unit(me, 70.0)
-	if nearest == null:
+	_update_foot_cops(me)
+	# Can any of them see you? (in range, and no building in between)
+	seen_now = false
+	for u in units:
+		if u.global_position.distance_to(me) < WorldRules.POLICE_SIGHT and NpcMover.can_see(self, u.global_position, me):
+			seen_now = true
+			break
+	for c in foot_cops:
+		if is_instance_valid(c) and c.global_position.distance_to(me) < WorldRules.POLICE_SIGHT * 0.6 \
+				and NpcMover.can_see(self, c.global_position, me):
+			seen_now = true
+			break
+	if seen_now:
+		last_seen = me
+		_unseen = 0.0
+	else:
+		# out of sight long enough -> lost them
 		_unseen += delta
 		if _unseen > 12.0 + 6.0 * wanted:
-			hud.show_toast("Nawala ka na sa pulis! (You lost the police.)", 3.0)
+			hud.show_toast("You lost the police.", 3.0)
 			clear_wanted()
 			return
-	else:
-		_unseen = 0.0
-	# caught: a unit right next to you while you're slow / stopped / on foot
+	# caught: a unit (or an officer on foot) right next to you while you're slow / stopped / on foot
 	var my_speed := absf(motor.speed) if player.state == Player.State.RIDING else Vector2(player.velocity.x, player.velocity.z).length()
-	var close := _nearest_unit(me, 4.0)
+	var close: Node3D = _nearest_unit(me, 4.0)
+	for c in foot_cops:
+		if is_instance_valid(c) and c.global_position.distance_to(me) < 1.6:
+			close = c
 	if close != null and my_speed < 4.0:
 		_catch += delta
 		if _catch > 1.5:
@@ -381,7 +445,18 @@ func _update_chase(delta: float) -> void:
 		_catch = maxf(0.0, _catch - delta)
 
 
-func _spawn_unit(me: Vector3) -> PoliceUnit:
+## Where the police head for: you while they see you; otherwise around where you were last seen.
+func chase_target(u: Node3D) -> Vector3:
+	if seen_now or last_seen == Vector3.INF:
+		return traffic.player_pos()
+	if not u.has_meta("search_to") or (u.get_meta("search_to") as Vector3).distance_to(u.global_position) < 6.0:
+		var r := float(WorldRules.SEARCH_RADIUS[maxi(wanted, 1)])
+		var spot := last_seen + Vector3(_rng.randf_range(-r, r), 0, _rng.randf_range(-r, r)) * 0.7
+		u.set_meta("search_to", world.road_graph.nearest_road_point(spot))
+	return u.get_meta("search_to")
+
+
+func _spawn_unit(me: Vector3, car: bool = false) -> PoliceUnit:
 	var g := world.road_graph
 	var ids := g.point_ids_near(me, 200.0)
 	for attempt in 10:
@@ -391,11 +466,42 @@ func _spawn_unit(me: Vector3) -> PoliceUnit:
 		if p.distance_to(Vector3(me.x, 0, me.z)) < 120.0:
 			continue
 		var u := PoliceUnit.new()
+		u.is_car = car
 		add_child(u)
 		u.global_position = p
-		u.setup(g, func() -> Vector3: return traffic.player_pos())
+		u.setup(g, func() -> Vector3: return chase_target(u))
 		return u
 	return null
+
+
+## On foot with stars: officers get off their bikes (or come round a corner) and run after you.
+func _update_foot_cops(me: Vector3) -> void:
+	foot_cops = foot_cops.filter(func(c: PoliceFoot) -> bool: return is_instance_valid(c))
+	var want: int = WorldRules.FOOT_COPS[wanted] if player.state == Player.State.ON_FOOT else 0
+	while foot_cops.size() > want:
+		var c: PoliceFoot = foot_cops.pop_back()
+		c.queue_free()
+	if foot_cops.size() >= want:
+		return
+	# from the nearest unit (they hop off), or from a road a bit away, out of your view
+	var from: Vector3 = Vector3.INF
+	var u := _nearest_unit(me, 60.0)
+	if u != null:
+		from = u.global_position + Vector3(1.2, 0, 0)
+	else:
+		var cam := get_viewport().get_camera_3d()
+		for id in world.road_graph.point_ids_near(me, 80.0):
+			var p := world.road_graph.get_point(id)
+			if p.distance_to(me) > 40.0 and (cam == null or not cam.is_position_in_frustum(p + Vector3.UP)):
+				from = p
+				break
+	if from == Vector3.INF:
+		return
+	var c := PoliceFoot.new()
+	add_child(c)
+	c.global_position = Vector3(from.x, 0, from.z)
+	c.setup(func() -> Vector3: return chase_target(c))
+	foot_cops.append(c)
 
 
 func _fine_for(reason: String) -> int:
@@ -404,6 +510,8 @@ func _fine_for(reason: String) -> int:
 			return Economy.FINE_RED_LIGHT
 		"fighting":
 			return Economy.FINE_FIGHTING
+		"no_helmet":
+			return Economy.FINE_NO_HELMET
 		"bump":
 			var bump_fines: Array = Economy.FINE_RECKLESS
 			return bump_fines[0]

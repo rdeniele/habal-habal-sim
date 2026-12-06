@@ -1,0 +1,62 @@
+{
+  "_readme": "Street talk: press E next to a person. All lines are Hiligaynon only. 'names' are what the person is called, '{name}' / '{player}' are filled in. Each topic has what you ask ('ask') and a few ways they can answer ('replies', each a list of lines). The 'End conversation' option is added by the game.",
+  "names": ["Mang Ben", "Nang Liza", "Kuya Jun", "Ate Mia", "Tay Nardo", "Day Cora", "Bay Totoy", "Ineng Joy", "Manong Rey", "Ate Lyn", "Dong Paolo", "Nang Rosa"],
+  "greetings": [
+    "Maayong adlaw! Ano ang mabuligan ko sa imo?",
+    "Hello, bata! Kamusta ang adlaw mo?",
+    "Ay, maayong adlaw! Ano, may kinahanglan ka?",
+    "Oy! Nagapanglakaton ka lang bala diri?",
+    "Maayo nga adlaw sa imo!"
+  ],
+  "topics": [
+    {"id": "kamusta", "ask": "Kamusta ka?", "replies": [
+      ["Maayo man, salamat. Ikaw, kamusta ka?"],
+      ["Ok lang gihapon. Gapangabudlay lang gid sa adlaw-adlaw."],
+      ["Maayo man ako, salamat sa pagpangamusta!"]]},
+    {"id": "init", "ask": "Mainit gid subong, no?", "replies": [
+      ["Huo gid! Daw ginaluto na kita sa init."],
+      ["Indi gid ko makatiis sa init subong.", "Gusto ko na mag-halo-halo."],
+      ["Sobra gid! Maayo kay may lilong sa kahoy diri."]]},
+    {"id": "pagkaon", "ask": "Ano ang masarap nga kaon diri sa Bacolod?", "replies": [
+      ["Kaon ka sang piaya! Bantog gid ina sa Bacolod."],
+      ["Indi mo malipatan ang chicken inasal.", "Ang sarap gid!"],
+      ["Mag-batchoy ka. Mainit kag mabusog ka gid."]]},
+    {"id": "plasa", "ask": "Diin ang plasa halin diri?", "replies": [
+      ["Dirediretso lang ka, kag liko ka sa wala.", "Makita mo na ang plasa."],
+      ["Indi na gid malayo. Mga lima ka minuto lang kon maglakat ka."],
+      ["Mag-habal-habal ka na lang, mas dasig."]]},
+    {"id": "trapiko", "ask": "Grabe gid ang trapiko subong, no?", "replies": [
+      ["Huo gid! Mas dasig pa kon maglakat ako."],
+      ["Kada adlaw amo man ina. Ginapasensyahan ko lang."],
+      ["Kon may habal-habal ka, mas dasig ang biyahe."]]},
+    {"id": "masskara", "ask": "Makadto ka sa MassKara?", "replies": [
+      ["Huo gid! Ginahulat ko ina nga pista kada tuig!"],
+      ["Kon wala ako trabaho, makadto gid ako. Masadya!"],
+      ["Indi ako mahilig sa damo nga tawo, pero nami gid ang mga maskara."]]},
+    {"id": "trabaho", "ask": "Ano ang imo trabaho?", "replies": [
+      ["Gaeskwela pa ako. Kapoy gid ang mga assignment!"],
+      ["Nagapamaligya ako sang gulay sa merkado."],
+      ["Sa opisina ako nagatrabaho. Kapoy, pero ok lang."]]},
+    {"id": "habal", "ask": "Nakasakay ka na bala sa habal-habal?", "replies": [
+      ["Huo, kada adlaw pa gani. Dasig kag barato!"],
+      ["Isa-isa lang. Kulba ako kon madasig ang tsuper."],
+      ["Huo, pero mas gusto ko ang jeep."]]},
+    {"id": "ngalan", "ask": "Ano ang ngalan mo?", "replies": [
+      ["Ako si {name}. Kalipay ko nga makilala ka!"],
+      ["Tawga lang ako nga {name}."]]},
+    {"id": "balita", "ask": "May bag-o bala nga balita?", "replies": [
+      ["Ginasiling nila nga mag-ulan buwas."],
+      ["May bag-o nga tindahan sa pihak sang plasa."],
+      ["Wala man. Pareho lang gihapon sang kaina."]]},
+    {"id": "taga", "ask": "Taga-diin ka?", "replies": [
+      ["Taga diri lang ako sa Bacolod. Diri gid ako natawo."],
+      ["Taga Silay ako, pero diri na ako nagaistar."],
+      ["Taga Talisay ako. Malapit lang."]]}
+  ],
+  "no_more": "Hay, daw wala na ako sang ikasiling. Sige, mauna na ako, ha!",
+  "farewells": [
+    "Sige, ingat ka sa dalan!",
+    "Salamat sa pagpanghambal, ha!",
+    "Babay, bata! Hinay-hinay sa pagmaneho!"
+  ]
+}

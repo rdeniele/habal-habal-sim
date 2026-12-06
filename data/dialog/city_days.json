@@ -1,14 +1,48 @@
 {
-  "_readme": "City day conditions. All lines are Hiligaynon. 'alert' is the phone notification; 'ride' lines are said by passengers during a ride.",
-  "normal": {"title": "Maayo nga panahon", "alert": "Maayo ang panahon. Wala sing problema sa dalan.", "ride": []},
-  "rain": {"title": "Ulan", "alert": "Magaulan sa bilog nga adlaw. Madanlog ang dalan, hinay-hinay lang.",
-    "ride": ["Hala, nagabaskog ang ulan! Hinay lang.", "Basa na ang akon bayo."]},
-  "flood": {"title": "Baha", "alert": "Mabaskog ang ulan kag may baha sa pila ka dalan. Likawi ang mga lugar nga may marka sa mapa.",
-    "ride": ["Baha naman diri! Indi lang kita mag-agi sa madalom.", "Basa na gid ang akon sapatos."]},
-  "roadworks": {"title": "Ginakay-o nga dalan", "alert": "May ginakay-o nga mga dalan. Hinay ang biyahe sa mga lugar nga may marka sa mapa.",
-    "ride": ["Ginakutkot naman ang dalan diri.", "San-o pa ayhan ini matapos?"]},
-  "traffic": {"title": "Grabe nga trapik", "alert": "Grabe ang trapik sa pila ka lugar. Mag-agi sa iban nga dalan kon sarang.",
-    "ride": ["Daw wala na nagahulag ang mga salakyan.", "Katrapik gid subong, no?"]},
-  "festival": {"title": "MassKara", "alert": "MassKara na! Damo tawo sa palibot sang Plaza. Hinay ang biyahe, pero damo pasahero.",
-    "ride": ["Kasadya! MassKara na gid!", "Nakakita ka na bala sang saot sa dalan subong?"]}
+  "_readme": "City day conditions. 'title' and 'alert' are the English news on the phone; 'ride' lines are said by passengers during a ride (Hiligaynon only).",
+  "normal": {
+    "title": "Good weather",
+    "alert": "The weather is good. No problems on the road.",
+    "ride": []
+  },
+  "rain": {
+    "title": "Rain",
+    "alert": "Rain all day. The roads are slippery, so take it easy.",
+    "ride": [
+      "Hala, nagabaskog ang ulan! Hinay lang.",
+      "Basa na ang akon bayo."
+    ]
+  },
+  "flood": {
+    "title": "Flood",
+    "alert": "Heavy rain and flooding on some roads. Avoid the areas marked on the map.",
+    "ride": [
+      "Baha naman diri! Indi lang kita mag-agi sa madalom.",
+      "Basa na gid ang akon sapatos."
+    ]
+  },
+  "roadworks": {
+    "title": "Road works",
+    "alert": "Some roads are under repair. Ride slowly in the areas marked on the map.",
+    "ride": [
+      "Ginakutkot naman ang dalan diri.",
+      "San-o pa ayhan ini matapos?"
+    ]
+  },
+  "traffic": {
+    "title": "Heavy traffic",
+    "alert": "Heavy traffic in some places. Take another road if you can.",
+    "ride": [
+      "Daw wala na nagahulag ang mga salakyan.",
+      "Katrapik gid subong, no?"
+    ]
+  },
+  "festival": {
+    "title": "MassKara",
+    "alert": "It's MassKara! Big crowds around the Plaza. Ride slowly, but there are lots of passengers.",
+    "ride": [
+      "Kasadya! MassKara na gid!",
+      "Nakakita ka na bala sang saot sa dalan subong?"
+    ]
+  }
 }

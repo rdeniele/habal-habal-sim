@@ -158,8 +158,9 @@ func try_recover() -> bool:
 		return true
 	var record: Dictionary = GameState.missing_motors[index]
 	GameState.missing_motors.remove_at(index)
-	if game.motor.is_active and GameState.motor_mode == "own":
+	if game.motor.is_active and GameState.motor_mode == "own" and not GameState.hot_bike:
 		GameState.missing_motors.append(_record(game.motor.global_position, "Parked"))
+	GameState.hot_bike = false   # (a stolen bike you were on is left where it is)
 	GameState.current_motor_id = record["id"]
 	GameState.current_bike_uid = int(record.get("uid", 0))
 	GameState.motor_color_index = int(record["color"])

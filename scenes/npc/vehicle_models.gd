@@ -8,6 +8,8 @@ const CAR_COLORS := ["#e63946", "#f1faee", "#1d3557", "#adb5bd", "#2a9d8f", "#22
 const JEEP_COLORS := ["#e63946", "#3a86ff", "#ffbe0b", "#8338ec", "#2a9d8f", "#fb5607"]
 const MODEL_PATH := "res://assets/vehicles/traffic.glb"
 const CAR_MODELS := ["car_sedan", "car_hatch", "car_pickup"]
+## Traffic motorbikes use the same low-poly models as the player's bikes (assets/vehicles/<name>.glb).
+const TRAFFIC_BIKES := ["scooter", "scooter", "sport", "underbone", "underbone", "classic", "maxi"]
 ## model -> [collision box size, top speed m/s, kind]
 const SPECS := {
 	"car_sedan": [Vector3(1.9, 1.5, 4.5), 13.0, "car"],
@@ -42,6 +44,11 @@ static func random_vehicle(rng: RandomNumberGenerator) -> Dictionary:
 		if r <= 0.0:
 			kind = k
 			break
+	return of_kind(kind, rng)
+
+
+## A traffic vehicle of one kind ("motorbike", "car", "tricycle"...).
+static func of_kind(kind: String, rng: RandomNumberGenerator) -> Dictionary:
 	var key := "%s_%d" % [kind, rng.randi() % VARIANTS]
 	if not _cache.has(key):
 		_cache[key] = _build_cached(kind, rng)
@@ -61,7 +68,7 @@ static func random_vehicle(rng: RandomNumberGenerator) -> Dictionary:
 		passenger.rotation.y = seat["yaw"]
 		passenger.visibility_range_end = 75.0
 		mi.add_child(passenger)
-	return {"node": mi, "size": c["size"], "speed": c["speed"], "kind": c["kind"]}
+	return {"node": mi, "size": c["size"], "speed": c["speed"], "kind": c["kind"], "bike_model": c.get("bike_model", "")}
 
 
 static func _build_cached(kind: String, rng: RandomNumberGenerator) -> Dictionary:
@@ -69,32 +76,49 @@ static func _build_cached(kind: String, rng: RandomNumberGenerator) -> Dictionar
 	if kind == "car":
 		model = CAR_MODELS[rng.randi() % CAR_MODELS.size()]
 	var n := Node3D.new()
-	var src := (load(MODEL_PATH) as PackedScene).instantiate()
-	var part := src.find_child(model, true, false) as MeshInstance3D
-	part.owner = null
-	part.get_parent().remove_child(part)
-	part.transform = Transform3D.IDENTITY
-	n.add_child(part)
-	src.free()
 	var palette: Array = JEEP_COLORS if kind in ["jeepney", "tricycle", "bus"] else CAR_COLORS
 	var paint := Color(palette[rng.randi() % palette.size()])
-	var accent := Color(JEEP_COLORS[rng.randi() % JEEP_COLORS.size()])
-	var accent2 := Color(JEEP_COLORS[rng.randi() % JEEP_COLORS.size()])
-	if accent2 == accent or accent2 == paint:
-		accent2 = Color("#f1faee")
-	_paint_part(part, {"Paint": paint, "Accent": accent, "Accent2": accent2})
+	var part: MeshInstance3D
+	var bare: Mesh
+	var bike_model := ""
+	if kind == "motorbike":
+		# one of the player's bike models, painted and merged into a single mesh
+		var holder := Node3D.new()
+		bike_model = TRAFFIC_BIKES[rng.randi() % TRAFFIC_BIKES.size()]
+		var bike := (load("res://assets/vehicles/%s.glb" % bike_model) as PackedScene).instantiate()
+		holder.add_child(bike)
+		Motorcycle.dress_model(bike, Motorcycle.paint_material(paint))
+		part = MeshMerger.merge(holder, [], 260.0)
+		holder.remove_child(part)
+		holder.free()
+		part.transform = Transform3D.IDENTITY
+		n.add_child(part)
+		bare = part.mesh   # the bike with nobody on it, for when the rider gets off
+	else:
+		var src := (load(MODEL_PATH) as PackedScene).instantiate()
+		part = src.find_child(model, true, false) as MeshInstance3D
+		part.owner = null
+		part.get_parent().remove_child(part)
+		part.transform = Transform3D.IDENTITY
+		n.add_child(part)
+		src.free()
+		var accent := Color(JEEP_COLORS[rng.randi() % JEEP_COLORS.size()])
+		var accent2 := Color(JEEP_COLORS[rng.randi() % JEEP_COLORS.size()])
+		if accent2 == accent or accent2 == paint:
+			accent2 = Color("#f1faee")
+		_paint_part(part, {"Paint": paint, "Accent": accent, "Accent2": accent2})
 	var riders: Array = []
 	var rider_look := {}
-	var bare: Mesh
 	var seats: Array[Dictionary] = []
 	if kind in ["motorbike", "tricycle"]:
 		var saddle := Vector3(-0.45 if kind == "tricycle" else 0.0, 0.845, 0.14)
-		# the same vehicle with nobody on it, for when the rider gets off
-		bare = part.mesh.duplicate()
-		for i in bare.get_surface_count():
-			var override := part.get_surface_override_material(i)
-			if override != null:
-				(bare as ArrayMesh).surface_set_material(i, override)
+		if kind == "tricycle":
+			# the same vehicle with nobody on it, for when the rider gets off
+			bare = part.mesh.duplicate()
+			for i in bare.get_surface_count():
+				var override := part.get_surface_override_material(i)
+				if override != null:
+					(bare as ArrayMesh).surface_set_material(i, override)
 		riders = _seated_person(n, rng, saddle, true, rider_look)
 	elif kind == "jeepney":
 		# Two passengers per longitudinal bench. Each spot lines up with an open window.
@@ -110,7 +134,8 @@ static func _build_cached(kind: String, rng: RandomNumberGenerator) -> Dictionar
 		mesh = _with_surfaces(mesh, riders)
 	n.free()
 	var spec: Array = SPECS[model]
-	var built := {"mesh": mesh, "size": spec[0], "speed": spec[1], "kind": spec[2], "seats": seats}
+	var built := {"mesh": mesh, "size": spec[0], "speed": spec[1], "kind": spec[2], "seats": seats,
+		"bike_model": bike_model}
 	if bare != null:
 		built["bare_mesh"] = bare
 		built["rider_look"] = rider_look

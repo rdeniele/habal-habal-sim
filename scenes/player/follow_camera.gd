@@ -32,6 +32,7 @@ var camera: Camera3D
 var _yaw := 0.0
 var _pitch := -0.28
 var _preset := 0
+var force_first_person := false   # the game sets this while you look at the phone on foot (not saved as your view)
 var _idle_look_time := 10.0
 var _pitch_pivot: Node3D
 var _arm: SpringArm3D
@@ -89,7 +90,7 @@ func get_yaw() -> float:
 
 
 func is_first_person() -> bool:
-	return bool((PRESETS[_preset] as Dictionary).get("fp", false)) or (focus != null and target is Motorcycle)
+	return force_first_person or bool((PRESETS[_preset] as Dictionary).get("fp", false)) or (focus != null and target is Motorcycle)
 
 
 func _unhandled_input(event: InputEvent) -> void:

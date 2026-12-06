@@ -23,6 +23,12 @@ const PANTS_COLOR := Color("#2d3047")
 const HELMET_COLOR := Color("#14a39a")
 
 signal got_up          # back on your feet after being knocked down
+signal bitten(item: Dictionary)            # the moment the food or drink actually does you good
+signal consume_cancelled(item: Dictionary) # something interrupted you before that moment
+
+const EAT_TIME := 2.2
+const DRINK_TIME := 1.7
+const BITE_AT := 0.6
 
 var state: State = State.ON_FOOT
 var camera: FollowCamera
@@ -38,6 +44,13 @@ var carrying_dog := false
 var stroke := 0.0                   # petting hand movement
 var phone_out := false              # looking at your phone while on foot
 var _phone_prop: Node3D
+var _consume_t := -1.0              # 0..1 while eating or drinking, -1 when not
+var _consume_item: Dictionary = {}
+var _consume_art := ""
+var _consume_drink := false
+var _consume_bitten := false
+var _item_prop: Node3D
+var _item_prop_art := ""
 
 var _yaw_pivot: Node3D
 var _model: CharacterModel
@@ -82,7 +95,63 @@ func refresh_look() -> void:
 	old.queue_free()
 
 
+## Eating or drinking: both hands are busy and you stand still until it is done.
+func is_consuming() -> bool:
+	return _consume_t >= 0.0
+
+
+func consume_progress() -> float:
+	return _consume_t
+
+
+func consume_is_drink() -> bool:
+	return _consume_drink
+
+
+func consume_art() -> String:
+	return _consume_art
+
+
+## Start eating / drinking `item` (picture key `art`). The good of it comes at the bite.
+func start_consuming(item: Dictionary, drink: bool, art: String) -> void:
+	_consume_item = item
+	_consume_drink = drink
+	_consume_art = art
+	_consume_bitten = false
+	_consume_t = 0.0
+
+
+## Stop right away. If the bite had not happened yet, the item comes back through consume_cancelled.
+func cancel_consuming() -> void:
+	if _consume_t < 0.0:
+		return
+	var item := _consume_item
+	var wasted := _consume_bitten
+	_consume_t = -1.0
+	_consume_item = {}
+	_show_item_prop(false)
+	if not wasted:
+		consume_cancelled.emit(item)
+
+
+func _update_consuming(delta: float) -> void:
+	if _consume_t < 0.0:
+		return
+	if state != State.ON_FOOT or carrying or petting_ground or in_combat:
+		cancel_consuming()
+		return
+	_consume_t += delta / (DRINK_TIME if _consume_drink else EAT_TIME)
+	if not _consume_bitten and _consume_t >= BITE_AT:
+		_consume_bitten = true
+		bitten.emit(_consume_item)
+	if _consume_t >= 1.0:
+		_consume_t = -1.0
+		_consume_item = {}
+		_show_item_prop(false)
+
+
 func _physics_process(delta: float) -> void:
+	_update_consuming(delta)
 	match state:
 		State.RIDING:
 			return
@@ -97,7 +166,7 @@ func _physics_process(delta: float) -> void:
 
 func _process_walk(delta: float) -> void:
 	var input := Vector2.ZERO
-	if input_enabled:
+	if input_enabled and not is_consuming():   # standing still while you eat or drink
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	# Move relative to where the camera is looking.
 	var yaw: float = camera.get_yaw() if camera != null else 0.0
@@ -149,6 +218,9 @@ func _process_walk(delta: float) -> void:
 		_model.pose_hold(stroke, carrying_dog)
 	elif petting_ground:
 		_model.pose_kneel(stroke, petting_low)
+	elif is_consuming():
+		_model.pose_eat(_consume_t, _consume_drink)
+	_show_item_prop(is_consuming())
 	var holding := phone_out and not (carrying or petting_ground or in_combat)
 	if holding:
 		_model.arm_r.rotation = Vector3(0.5, 0, -0.08)
@@ -159,7 +231,7 @@ func _process_walk(delta: float) -> void:
 ## Standing on the ground with free hands and nothing else going on.
 func can_jump() -> bool:
 	return state == State.ON_FOOT and is_on_floor() and _jump_crouch <= 0.0 and _land <= 0.0 \
-		and not (crouching or carrying or petting_ground or in_combat)
+		and not (crouching or carrying or petting_ground or in_combat or is_consuming())
 
 
 func is_airborne() -> bool:
@@ -185,6 +257,23 @@ func _clear_jump() -> void:
 	_airborne = false
 	_air_time = 0.0
 	_land = 0.0
+
+
+## The food or drink in your right hand while you eat or drink it.
+func _show_item_prop(on: bool) -> void:
+	if on and (_item_prop == null or not is_instance_valid(_item_prop) or _item_prop_art != _consume_art):
+		if _item_prop != null and is_instance_valid(_item_prop):
+			_item_prop.queue_free()
+		_item_prop = Node3D.new()
+		_item_prop.name = "HandItem"
+		_model.forearm_r.add_child(_item_prop)
+		_item_prop.position = Vector3(0, -CharacterModel.FOREARM - 0.02, -0.05)
+		var art := ItemArt.build(_consume_art)
+		art.scale = Vector3.ONE * 0.2
+		_item_prop.add_child(art)
+		_item_prop_art = _consume_art
+	if _item_prop != null and is_instance_valid(_item_prop):
+		_item_prop.visible = on
 
 
 ## A little phone in your right hand.

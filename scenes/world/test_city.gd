@@ -355,7 +355,7 @@ func _build_special(id: String, lc: Vector3, front_z: float) -> void:
 
 	match id:
 		"home":
-			display_name = "Balay (Home)"
+			display_name = "Home"
 			var size := Vector3(9.0, 5.6, 7.5)
 			var pos := Vector3(lc.x, 0, front_edge - front_z * (size.z * 0.5 + 2.0))
 			_add_building(pos, size, Color("#ffd6a5"), Color("#b5652b"), 1)
@@ -378,7 +378,7 @@ func _build_special(id: String, lc: Vector3, front_z: float) -> void:
 			label_pos = pos + Vector3(0, size.y + 2.0, 0)
 
 		"gas_station":
-			display_name = "Gasolinahan (Gas Station)"
+			display_name = "Gas Station"
 			var canopy_z := front_edge - front_z * 3.6
 			_mm("flat", Vector3(lc.x, 0.06, front_edge - front_z * 5.0), Vector3(LOT, 0.08, 10.0), Color("#a9adb1"))
 			for px: float in [-4.0, 4.0]:

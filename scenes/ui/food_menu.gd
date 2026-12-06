@@ -21,7 +21,10 @@ var title: Label
 var storage_mode := false     # true = your own things, false = a shop
 var tab := "backpack"         # "backpack" or "box"
 var box_here := false         # the motor (and its box) is close enough to reach
+## Asked before you use something: return false to say "not now" (the item stays where it is).
+var can_use: Callable = Callable()
 var selected := 0
+var filter := ""              # shop: "drinks" = only drinks (water refilling station)
 var _tabs: VBoxContainer
 var _grid: GridContainer
 var _detail: VBoxContainer
@@ -98,8 +101,9 @@ func _ready() -> void:
 # --- Opening and closing ------------------------------------------------------
 
 ## A shop.
-func open_menu(store_name: String = "Sari-sari store") -> void:
+func open_menu(store_name: String = "Sari-sari store", p_filter: String = "") -> void:
 	storage_mode = false
+	filter = p_filter
 	title.text = store_name
 	selected = 0
 	_open()
@@ -141,15 +145,21 @@ func entries() -> Array:
 	var out: Array = []
 	if not storage_mode:
 		for item: Dictionary in Economy.FOOD_ITEMS:
+			if filter == "drinks" and not WorldRules.is_drink(item):
+				continue
 			out.append({"item": item, "count": 0, "kind": "shop"})
 		return out
+	# one slot per kind of item (expired ones in their own slot); the slot shows the oldest one
 	var seen := {}
 	for item: Dictionary in _list():
-		var item_name := str(item["name"])
-		if seen.has(item_name):
-			out[seen[item_name]]["count"] += 1
+		var key := "%s|%s" % [str(item["name"]), WorldRules.is_expired(item)]
+		if seen.has(key):
+			var e: Dictionary = out[seen[key]]
+			e["count"] += 1
+			if float(item.get("bought_at", 0.0)) < float(e["item"].get("bought_at", 0.0)):
+				e["item"] = item
 		else:
-			seen[item_name] = out.size()
+			seen[key] = out.size()
 			out.append({"item": item, "count": 1, "kind": "food"})
 	if tab == "backpack":
 		for item: Dictionary in PERSONAL:
@@ -189,6 +199,11 @@ func choose(index: int) -> void:
 			if int(item["price"]) <= GameState.money:
 				item_chosen.emit(item)
 		"food":
+			if WorldRules.is_expired(item) and not WorldRules.EXPIRED_CAN_EAT:
+				item_chosen.emit({"_expired": true, "name": item["name"]})
+				return
+			if can_use.is_valid() and not bool(can_use.call(item)):
+				return
 			_take_one(item)
 			item_chosen.emit({"_storage_use": true, "item": item, "from": tab})
 		"personal":
@@ -227,12 +242,20 @@ func _selected_food() -> Dictionary:
 	return list[selected]["item"]
 
 
+## Take this exact item out (the oldest of its kind is the one shown, so it goes first).
 func _take_one(item: Dictionary) -> void:
 	var list := _list()
-	for i in range(list.size() - 1, -1, -1):
-		if list[i]["name"] == item["name"]:
+	for i in list.size():
+		if is_same(list[i], item):
 			list.remove_at(i)
 			return
+	var oldest := -1
+	for i in list.size():
+		if list[i]["name"] == item["name"] and (oldest < 0
+				or float(list[i].get("bought_at", 0.0)) < float(list[oldest].get("bought_at", 0.0))):
+			oldest = i
+	if oldest >= 0:
+		list.remove_at(oldest)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -260,7 +283,7 @@ func _refresh() -> void:
 		_tab_button("box", "package", "Motor Box (%d/%d)" % [GameState.motor_storage.size(), Upgrades.storage_capacity()], box_here)
 		_info.text = "" if box_here else "Go to your motor to open its box."
 	else:
-		_tab_button(tab, "storefront", "For sale", true)
+		_tab_button(tab, "storefront", "Drinks for sale" if filter == "drinks" else "For sale", true)
 		_info.text = "Food %d%%  ·  Water %d%%  ·  Energy %d%%" % [int(GameState.hunger), int(GameState.thirst), int(GameState.energy)]
 
 	_clear(_grid)
@@ -321,6 +344,19 @@ func _slot(index: int, entry: Dictionary) -> Control:
 	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(badge)
+	if entry["kind"] == "food" and item.has("hunger"):
+		# how long it stays good (top left); red when it has gone bad
+		var fresh := Label.new()
+		fresh.text = WorldRules.freshness_text(item, true)
+		fresh.add_theme_font_size_override("font_size", 12)
+		var bad := WorldRules.is_expired(item)
+		var soon := WorldRules.hours_left(item) < 12.0
+		fresh.add_theme_stylebox_override("normal", UiStyle.box(Color("#b3261e") if bad else (Color("#8a5a00") if soon else UiStyle.DARK), 5, 2))
+		fresh.position = Vector2(4, 4)
+		fresh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(fresh)
+		if bad:
+			picture.modulate = Color(0.55, 0.6, 0.45)
 	b.gui_input.connect(func(event: InputEvent) -> void:
 		var click := event as InputEventMouseButton
 		if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
@@ -349,6 +385,12 @@ func _draw_detail(entry: Dictionary) -> void:
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if item.has("hunger"):
 		UiStyle.label(_detail, _effects(item), 14, Color("#7be0a0"))
+		if entry["kind"] == "food":
+			var bad := WorldRules.is_expired(item)
+			UiStyle.label(_detail, "Expired: throw it away (Del)" if bad else WorldRules.freshness_text(item), 14,
+				Color("#ff6b6b") if bad else UiStyle.MUTED)
+		else:
+			UiStyle.label(_detail, "Stays good for %s" % ("about a month" if WorldRules.is_drink(item) else "3 days"), 13, UiStyle.MUTED)
 	if item.get("id", "") == "wallet":
 		UiStyle.label(_detail, Economy.format_peso(GameState.money), 28, UiStyle.YELLOW)
 	var gap := Control.new()
@@ -361,7 +403,7 @@ func _draw_detail(entry: Dictionary) -> void:
 		var price := int(item["price"])
 		action = "Buy  %s" % Economy.format_peso(price)
 	elif entry["kind"] == "food":
-		action = "Use"
+		action = "Use" if not WorldRules.is_expired(item) else ""
 	else:
 		action = str(item.get("use", ""))
 	if action == "":

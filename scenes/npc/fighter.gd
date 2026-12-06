@@ -1,10 +1,11 @@
 class_name Fighter
-extends Node3D
+extends AnimatableBody3D
 ## A person who is in a fight with you (an angry driver, or someone you punched).
 ## Has health and a simple mind (mood):
 ##   HOSTILE  - comes at you and throws punches (with a wind-up you can see)
 ##   FLEEING  - runs away from you (you can chase them). More likely when hurt.
-##   DOWN     - knocked down; gets up after a moment and runs off
+##   DOWN     - knocked down; gets up after a moment and runs off (or gives up and walks away;
+##              an owner beaten next to their vehicle usually runs, leaving it open)
 ##   RETURNING- walks back to their vehicle, which then drives off
 ## Combat (scenes/systems/combat.gd) owns the rules; this is the body + brain.
 
@@ -25,6 +26,10 @@ var brave := 0.5            # 0..1 how likely to fight back instead of running
 var home_vehicle: TrafficVehicle = null
 var opponent: Fighter = null   # fighting another NPC instead of you
 var display_name := "Stranger"
+var hurt_by_player := false    # you hit them (so running off, they may call the police)
+var will_call_police := false  # running away with the phone out: calls the police
+var gave_up := false           # beaten and done: walks off instead of running
+var _called := false
 
 var _bubble: Label3D
 var _hp_bar: Node3D
@@ -66,6 +71,17 @@ func build(look: Dictionary, existing: CharacterModel = null) -> void:
 	_bubble.visible = false
 	add_child(_bubble)
 	_build_hp_bar()
+	# solid: you (and vehicles) bump into them instead of walking through
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.3
+	cap.height = 1.7
+	cs.shape = cap
+	cs.position.y = 0.85
+	add_child(cs)
+	collision_layer = Traffic.LAYER_TRAFFIC
+	collision_mask = 0
+	sync_to_physics = false
 
 
 ## A small health bar floating over their head, shown once there is a fight.
@@ -156,7 +172,11 @@ func _physics_process(delta: float) -> void:
 			_hostile(delta, target, dist)
 		Mood.FLEEING:
 			var away := -to.normalized() if dist > 0.01 else Vector3.FORWARD
-			_move(global_position + away * 5.0, RUN, 0.0, delta)
+			_move(global_position + away * 5.0, WALK if gave_up else RUN, 0.0, delta)
+			if will_call_police and not _called and _mood_time > 3.0:
+				_called = true
+				say("Pulis! Tabang!", 2.5)
+				combat.police_called(self)
 			if _mood_time > FLEE_TIME or dist > 60.0:
 				combat.remove_fighter(self)
 		Mood.DOWN:
@@ -164,8 +184,7 @@ func _physics_process(delta: float) -> void:
 				model.rotation.x = lerpf(model.rotation.x, -1.45, 1.0 - exp(-10.0 * delta))
 				model.position.y = lerpf(model.position.y, 0.18, 1.0 - exp(-10.0 * delta))
 			if _mood_time > 2.6:
-				set_mood(Mood.RETURNING if home_vehicle != null else Mood.FLEEING)
-				say("Sige na, sige na! (Okay, okay!)", 2.5)
+				_after_losing()
 		Mood.RETURNING:
 			if home_vehicle == null or not is_instance_valid(home_vehicle):
 				set_mood(Mood.FLEEING)
@@ -234,6 +253,30 @@ func _hostile(delta: float, target: Vector3, dist: float) -> void:
 			_attack_timer = _rng.randf_range(0.9, 1.7)
 
 
+## Got up after being knocked down: run off (most often), give up, or run and call the police.
+## An owner beaten next to their vehicle usually runs, leaving it unlocked.
+func _after_losing() -> void:
+	if home_vehicle != null and is_instance_valid(home_vehicle):
+		if _rng.randf() < WorldRules.OWNER_FLEES_CHANCE:
+			set_mood(Mood.FLEEING)
+			say(["Imo na lang ina! Indi lang ako pagsakita!", "Dalagan!"][_rng.randi() % 2], 2.5)
+		else:
+			set_mood(Mood.RETURNING)
+			say("Sige na, sige na!", 2.5)
+		return
+	if _rng.randf() < WorldRules.GIVE_UP_CHANCE:
+		gave_up = true
+		set_mood(Mood.FLEEING)
+		say("Sige na, suko na ko.", 2.5)
+		return
+	set_mood(Mood.FLEEING)
+	if hurt_by_player and _rng.randf() < WorldRules.FLEE_CALLS_POLICE:
+		will_call_police = true
+		say("Ipapreso ta ka!", 2.5)
+	else:
+		say("Sige na, sige na!", 2.5)
+
+
 ## You hit them. Returns the damage actually dealt.
 func take_hit(dmg: float) -> float:
 	if mood == Mood.DOWN:
@@ -251,6 +294,7 @@ func take_hit(dmg: float) -> float:
 		Mood.HOSTILE:
 			if hp < 35.0 and _rng.randf() < 0.6:
 				set_mood(Mood.FLEEING)
+				will_call_police = hurt_by_player and _rng.randf() < WorldRules.FLEE_CALLS_POLICE
 				say(["Tabang! (Help!)", "Tama na! (Enough!)", "Ayaw na! (Stop!)"][_rng.randi() % 3], 2.5)
 			elif _rng.randf() < 0.25:
 				_block = 0.7
@@ -269,7 +313,7 @@ func react_to_attack() -> void:
 		say(["Ano ka?! (What's your problem?!)", "Gusto mo away?! (You want a fight?!)"][_rng.randi() % 2], 2.5)
 	else:
 		set_mood(Mood.FLEEING)
-		say(["Tabang! (Help!)", "Ay! Buang! (You're crazy!)"][_rng.randi() % 2], 2.5)
+		say(["Tabang!", "Ay! Buang!"][_rng.randi() % 2], 2.5)
 
 
 func _face(point: Vector3) -> void:
@@ -286,7 +330,9 @@ func _move(point: Vector3, speed: float, stop_at: float, delta: float) -> bool:
 	_face(point)
 	if d <= stop_at + 0.05:
 		return true
-	global_position += to / d * minf(speed * delta, d - stop_at)
+	# step along, sliding off walls and vehicles (never through a building)
+	global_position = NpcMover.step(self, global_position + to / d * minf(speed * delta, d - stop_at),
+		minf(speed * delta, d - stop_at), NpcMover.MASK_SOLID)
 	_phase += delta * speed * 2.4
 	model.walk(_phase, clampf(speed / 3.0, 0.4, 1.0))
 	return false

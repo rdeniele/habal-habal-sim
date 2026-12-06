@@ -71,7 +71,7 @@ func say(speaker: String, text: String) -> void:
 
 func choose(speaker: String, text: String, options: Array) -> int:
 	_open("choose", speaker, text)
-	_hint.text = "Press 1 / 2 / 3 or click"
+	_hint.text = "Press a number or click"
 	for i in options.size():
 		var b := Button.new()
 		b.text = "[%d]  %s" % [i + 1, options[i]]
@@ -169,7 +169,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_finish()
 				advanced.emit()
 		"choose":
-			for i in 3:
+			for i in 6:
 				if event.is_action_pressed("option_%d" % (i + 1)) and i < _choices.get_child_count():
 					get_viewport().set_input_as_handled()
 					_pick(i)

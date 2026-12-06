@@ -34,7 +34,7 @@ func _ready() -> void:
 	_check(motor.get_top_speed() > top * 1.15, "engine makes it faster")
 	_check(motor._headlight.spot_range > reach, "headlight reaches farther")
 	_check(Upgrades.storage_capacity() == 14, "jumbo box holds 14")
-	_check(motor._paint.albedo_color.is_equal_approx(Color("#d4a017")), "painted gold")
+	_check((motor._paint.get_shader_parameter("paint") as Color).is_equal_approx(Color("#d4a017")), "painted gold")
 	motor.damage = 0.0
 	motor.take_damage(10.0)
 	_check(is_equal_approx(motor.damage, 7.0), "crash guard softens damage")

@@ -397,7 +397,7 @@ func _physics_process(delta: float) -> void:
 	# Leaving the yard during the lessons puts you back at the start.
 	if _yard_guard and _flat(motor.global_position, _yard_c) > YARD_LEAVE_DIST:
 		motor.place(_track_point(90.0) + Vector3(0, 0.2, 0), PI * 0.5)
-		hud.show_toast("Balik sa yard! (Stay inside the school yard)", 2.5)
+		hud.show_toast("Stay inside the school yard.", 2.5)
 
 	if _has_target:
 		var from := motor.global_position if player.state == Player.State.RIDING else player.global_position

@@ -131,7 +131,7 @@ func _house() -> void:
 	LowPoly.box(self, Vector3(0.05, 0.5, 0.8), Color("#7a4e2d"), Vector3(hw - 0.03, 1.5, 1.8))
 	for k in 3:
 		LowPoly.box(self, Vector3(0.06, 0.16, 0.06), Color("#d8b13c"), Vector3(hw - 0.08, 1.45, 1.55 + k * 0.25))
-	spots.append({"pos": Vector3(hw - 0.9, 0, 1.8), "prompt": "[E]  Garahe  (Pick your bike)", "action": "garage"})
+	spots.append({"pos": Vector3(hw - 0.9, 0, 1.8), "prompt": "[E]  Garage  (Pick your bike)", "action": "garage"})
 
 
 func _sari_sari() -> void:
@@ -154,7 +154,7 @@ func _sari_sari() -> void:
 		LowPoly.cylinder(self, 0.13, 0.32, Color("#cfe8ef"), Vector3(x, 1.22, -0.45), 8)
 		LowPoly.cylinder(self, 0.14, 0.05, Color("#e63946"), Vector3(x, 1.4, -0.45), 8)
 	LowPoly.box(self, Vector3(0.5, 0.45, 0.5), Color("#2f6f9e"), Vector3(size.x * 0.5 - 0.5, 0.23, 1.0))   # an ice box
-	spots.append({"pos": Vector3(0, 0, 0.25), "prompt": "[E]  Bakal  (Buy)", "action": "buy:Sari-sari store"})
+	spots.append({"pos": Vector3(0, 0, 0.25), "prompt": "[E]  Buy", "action": "buy:Sari-sari store"})
 
 
 func _karinderya() -> void:
@@ -179,7 +179,7 @@ func _karinderya() -> void:
 			_solid(Vector3(1.6, 0.08, 0.32), Color("#8a5a34"), Vector3(tx, 0.45, 0.8 + sz * 0.7))
 			LowPoly.box(self, Vector3(0.08, 0.41, 0.08), Color("#5a3a22"), Vector3(tx, 0.2, 0.8 + sz * 0.7))
 	_window(Vector3(hw, 0, -0.2), -PI * 0.5)
-	spots.append({"pos": Vector3(-0.6, 0, -hd + 2.0), "prompt": "[E]  Kaon  (Eat)", "action": "buy:Karinderya"})
+	spots.append({"pos": Vector3(-0.6, 0, -hd + 2.0), "prompt": "[E]  Eat", "action": "buy:Karinderya"})
 
 
 func _motor_shop() -> void:
@@ -190,7 +190,7 @@ func _motor_shop() -> void:
 	# the cashier's counter
 	_solid(Vector3(2.6, 1.05, 0.8), Color("#2b2d31"), Vector3(hw - 2.0, 0.53, -hd + 1.4))
 	LowPoly.box(self, Vector3(2.7, 0.06, 0.9), Color("#ffd166"), Vector3(hw - 2.0, 1.08, -hd + 1.4))
-	spots.append({"pos": Vector3(hw - 2.0, 0, -hd + 2.6), "prompt": "[E]  Tindahan sang motor  (Motor shop)",
+	spots.append({"pos": Vector3(hw - 2.0, 0, -hd + 2.6), "prompt": "[E]  Motor shop",
 		"action": "motor_shop"})
 	# the bikes on show, each on a low platform with its price; E in front of one to look at it
 	var bikes := Node3D.new()
@@ -209,7 +209,7 @@ func _motor_shop() -> void:
 		var tag := LowPoly.label(bikes, "%s\n%s" % [m["name"], Economy.format_peso(int(m["price"]))], at + Vector3(0, 1.75, 0), 0.22)
 		tag.modulate = Color("#25323a")
 		tag.outline_modulate = Color(1, 1, 1, 0.9)
-		spots.append({"pos": at + Vector3(0, 0, 1.15), "prompt": "[E]  Tan-awa  (%s)" % m["name"], "action": "bike:" + str(m["id"])})
+		spots.append({"pos": at + Vector3(0, 0, 1.15), "prompt": "[E]  Look at  (%s)" % m["name"], "action": "bike:" + str(m["id"])})
 
 
 # --- House furniture (edit mode) ----------------------------------------------------------
@@ -260,7 +260,7 @@ func refresh_spots() -> void:
 			var hw := size.x * 0.5 - 0.4
 			var hd := size.y * 0.5 - 0.4
 			beside = Vector3(clampf(beside.x, -hw, hw), 0, clampf(beside.z, -hd, hd))
-			spots.push_front({"pos": beside, "prompt": "[E]  Matulog  (End the day)", "action": "sleep"})
+			spots.push_front({"pos": beside, "prompt": "[E]  Sleep  (End the day)", "action": "sleep"})
 			return
 
 

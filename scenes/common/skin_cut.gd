@@ -82,11 +82,13 @@ static func shell(mi: MeshInstance3D, skel: Skeleton3D, bones: Array, height: Ca
 
 ## One arm from the elbow down, as a still mesh with the wrist at the origin and the fingers
 ## pointing forward (-Z). `side` is "Left" or "Right".
-static func arm(mi: MeshInstance3D, skel: Skeleton3D, side: String) -> ArrayMesh:
+static func arm(mi: MeshInstance3D, skel: Skeleton3D, side: String, roll: float = 0.0) -> ArrayMesh:
 	var elbow := skel.get_bone_global_rest(skel.find_bone(side + "ForeArm")).origin
 	var wrist := skel.get_bone_global_rest(skel.find_bone(side + "Hand")).origin
 	var length := elbow.distance_to(wrist)
 	var turn := Basis(Quaternion((wrist - elbow).normalized(), Vector3.FORWARD))
+	# `roll` turns the arm about its own length (the plain turn above leaves that to chance)
+	turn = Basis(Vector3.FORWARD, roll) * turn
 	var to_hand := Transform3D(turn, Vector3.ZERO).translated_local(-wrist)
 	to_hand = Transform3D(Basis.from_scale(Vector3.ONE * (CharacterModel.FOREARM / length)), Vector3.ZERO) * to_hand
 	# mesh space -> skeleton space at rest (the bind pose of any one bone says how)

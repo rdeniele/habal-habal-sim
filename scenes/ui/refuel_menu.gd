@@ -24,7 +24,7 @@ func _ready() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	add_child(col)
-	UiStyle.title_tab(col, "gas-pump", "Gasolinahan")
+	UiStyle.title_tab(col, "gas-pump", "Gas Station")
 	UiStyle.label(col, "Regular ₱%d/L" % Economy.GAS_PRICE_PER_LITER, 15, UiStyle.YELLOW)
 	_info = Label.new()
 	_info.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))

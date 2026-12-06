@@ -81,6 +81,7 @@ const REPAIR_COST_PER_DAMAGE_POINT: int = 40   # damage is 0-100
 const FINE_RED_LIGHT: int = 1000            # Disregarding traffic signs / signals
 const FINE_RECKLESS: Array = [2000, 3000, 10000]   # Reckless driving: 1st, 2nd, 3rd+ offense
 const FINE_FIGHTING: int = 5000             # Fighting in public / alarms and scandals (approx.)
+const FINE_NO_HELMET: int = 1500            # RA 10054 (Motorcycle Helmet Act), first offense
 ## Getting BUSTED by the police (after a chase): days in jail and bail/fines per wanted star.
 ## You earn nothing while in jail, and your wallet can go deep into the negative.
 const JAIL_DAYS_PER_STAR: int = 2

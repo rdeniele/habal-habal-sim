@@ -12,7 +12,11 @@ var places: Array[Dictionary] = []
 var address_points: Array[Dictionary] = []
 var food_stalls: Array[Vector3] = []
 var seven_stores: Array[Vector3] = []   # the food stalls that are 6/Seven stores
+var water_stations: Array[Vector3] = []  # the food stalls that are water refilling stations (drinks only)
 var road_graph := RoadGraph.new()
+## People's front doors in the loaded part of the city (where they live): chunk key -> Array of
+## {"id": int, "pos": Vector3 (a step outside), "front": Vector3, "wall": Vector3, "key": chunk key}
+var npc_doors := {}
 
 ## Lighting handles (the DayCycle changes these over the day).
 var sun: DirectionalLight3D
@@ -37,6 +41,26 @@ func _post_clear_of_roads(p: Vector2) -> bool:
 		if point.distance_to(closest) <= float(segment["width"]) * 0.5 + 0.5:
 			return false
 	return true
+
+
+## Front doors of homes within `radius` of `p` (only the loaded part of the city has them).
+func doors_near(p: Vector3, radius: float) -> Array:
+	var out: Array = []
+	for key: String in npc_doors:
+		for d: Dictionary in npc_doors[key]:
+			var at: Vector3 = d["pos"]
+			if Vector2(at.x - p.x, at.z - p.z).length() <= radius:
+				out.append(d)
+	return out
+
+
+## A home's front door by its id (or {} when that part of the city isn't loaded).
+func door_by_id(id: int) -> Dictionary:
+	for key: String in npc_doors:
+		for d: Dictionary in npc_doors[key]:
+			if int(d["id"]) == id:
+				return d
+	return {}
 
 
 func get_place(id: String) -> Dictionary:

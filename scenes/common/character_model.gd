@@ -1241,6 +1241,18 @@ func pose_hold(stroke: float, wide: bool = false) -> void:
 		_head.rotation.x = -0.05
 
 
+## Eating or drinking (on top of the standing pose). `p` 0..1: the right hand comes up to the
+## mouth, stays there (bites, or the head tipped back to drink), then goes back down.
+func pose_eat(p: float, drink: bool) -> void:
+	if not _pose_name.ends_with("+eat"):
+		_pose_name += "+eat"
+	var up := smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.82, 1.0, p))
+	var chew := 0.0 if drink else sin(p * 38.0) * 0.05 * up
+	arm_r.rotation = Vector3(lerpf(0.04, 1.0 if not drink else 1.2, up), 0, lerpf(0.1, -0.14, up))
+	forearm_r.rotation = Vector3(lerpf(0.18, 2.3, up) + chew, 0, 0)
+	_head.rotation.x = lerpf(0.0, 0.35 if drink else -0.08, up)   # tipped back to drink
+
+
 ## Standing still: breathing, shifting weight now and then, looking around.
 func _idle() -> void:
 	_pose_name = "idle"

@@ -58,7 +58,7 @@ func nearest() -> Animal:
 func prompt() -> String:
 	var player: Player = game.player
 	if held != null:
-		var text := "[E]  Haplos (Pet)"
+		var text := "[E]  Pet"
 		if not held.pet:
 			text += "     [1]  Adopt     [2]  Put down"
 		else:
@@ -68,13 +68,13 @@ func prompt() -> String:
 		return text
 	if player.state == Player.State.RIDING:
 		if cat != null and on_lap and absf(game.motor.speed) < 0.5:
-			return "[E]  Haplos (Pet your cat)     [F]  Panaog  (Get off)"
+			return "[E]  Pet your cat     [F]  Get off"
 		return ""
 	var animal := nearest()
 	if animal == null:
 		return ""
 	if animal.pet:
-		return "[E]  Haplos (Pet your %s)     [2]  Carry     [3]  Feed" % animal.kind
+		return "[E]  Pet your %s     [2]  Carry     [3]  Feed" % animal.kind
 	match animal.trust:
 		Animal.Trust.UNFED:
 			return "[E]  Feed the stray %s" % animal.kind
@@ -83,7 +83,7 @@ func prompt() -> String:
 		_:
 			if not animal.can_carry():
 				return "Petting the %s..." % animal.kind
-			return "[1]  Adopt     [2]  Carry  (it might bite)     [E]  Haplos (Pet)     [3]  Feed"
+			return "[1]  Adopt     [2]  Carry  (it might bite)     [E]  Pet     [3]  Feed"
 
 
 ## E. Returns true when it was about an animal.
@@ -97,11 +97,13 @@ func try_interact() -> bool:
 			return true
 		return false
 	var animal := nearest()
-	if animal == null or game.combat.is_in_combat():
+	if animal == null or game.combat.has_hostile() or game.player.is_consuming():
 		return false
+	if game.combat.is_in_combat():
+		game.combat.stand_down()   # you were throwing punches: petting wins, the fists go down
 	if animal.trust == Animal.Trust.UNFED and not animal.pet:
 		animal.feed()
-	elif _stroke_left <= 0.0 and animal.pet_on_ground():
+	elif _stroke_left <= 0.0 and animal.pet_on_ground() and not game.hud.phone.is_open:
 		_ground_pet = animal
 		_stroke_left = GROUND_SECONDS
 		_set_up_petting(animal)
@@ -200,6 +202,11 @@ func stroking() -> float:
 	return _stroke_left
 
 
+## True while you are petting an animal (your hands are busy).
+func is_petting() -> bool:
+	return _stroke_left > 0.0
+
+
 func adopt() -> void:
 	if held == null or held.pet:
 		return
@@ -211,7 +218,7 @@ func _register(animal: Animal) -> void:
 	GameState.pets.append({"kind": animal.kind, "seed": animal.look_seed})
 	animal.caress()
 	var more := "\nCarry it to your motor and press F to ride together." if animal.kind == "cat" else "\nDogs can't ride: when you leave, it goes home."
-	game.hud.show_toast("Imo na ina! (Your %s now)%s" % [animal.kind, more], 4.0)
+	game.hud.show_toast("Your %s now!%s" % [animal.kind, more], 4.0)
 
 
 func put_down() -> void:
@@ -319,6 +326,8 @@ func _physics_process(delta: float) -> void:
 		cat = null
 		animals.send_home(left)
 	_stroke_left = maxf(0.0, _stroke_left - delta)
+	if game.hud.phone.is_open:
+		_stroke_left = 0.0   # the phone takes your hands: petting stops
 	if is_instance_valid(_ground_pet):
 		if trouble or player.state != Player.State.ON_FOOT or player.global_position.distance_to(_ground_pet.global_position) > REACH + 0.4:
 			_stroke_left = 0.0

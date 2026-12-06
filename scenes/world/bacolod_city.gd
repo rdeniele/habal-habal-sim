@@ -41,6 +41,7 @@ var _boundary := PackedVector2Array()   # Bacolod city limits
 var _stalls_by_chunk := {}           # chunk key -> Array of generated stall dicts
 var _shop_doors := {}                # building key -> BuildingKit opts for the shops you can walk into
 var _road_surface_grid := {}        # cell -> asphalt triangles; read-only during streaming
+var _crossings_by_chunk := {}        # chunk key -> Array of RoadGraph crossings (zebra paint)
 
 var _mat_wall: StandardMaterial3D
 var _mat_glass: ShaderMaterial
@@ -84,6 +85,7 @@ func _ready() -> void:
 	_load_graph()
 	_load_places()
 	_pick_enterable_shops()
+	_build_crossings()
 	_build_ground()
 	_build_sea()
 	_build_big_areas()
@@ -156,6 +158,7 @@ func update_streaming(pos: Vector3, now: bool = false) -> void:
 		if absi(int(parts[0]) - cx) > r + 1 or absi(int(parts[1]) - cz) > r + 1:
 			(_loaded[key] as Node3D).queue_free()
 			_loaded.erase(key)
+			npc_doors.erase(key)
 	_queue = _queue.filter(func(k: String) -> bool: return needed.has(k))
 	_needed = needed
 	if now:
@@ -201,6 +204,7 @@ func _add_chunk(key: String, d: Dictionary) -> void:
 	var node := _finish_chunk(key, d)
 	_loaded[key] = node
 	add_child(node)
+	npc_doors[key] = d.get("doors", [])
 
 
 func _exit_tree() -> void:
@@ -232,13 +236,19 @@ func _load_graph() -> void:
 		var width := float(e["w"])
 		_index_road_surface(_pts(pts), width)
 		var major := MAJOR_CLASSES.has(str(classes[int(e["k"])]))
+		var n := int(e.get("n", 0))
+		var road_name := str(names[n]) if n > 0 and n < names.size() else ""
+		var first: Array = pts[0]
+		var last: Array = pts[pts.size() - 1]
+		var mid := Vector2(float(first[0]) + float(last[0]), float(first[1]) + float(last[1])) * 0.5
+		var lanes := RoadRules.lanes_per_side(str(classes[int(e["k"])]), width, road_name, mid)
 		var prev := ids[int(e["a"])]
 		for i in range(1, pts.size() - 1):
 			var p: Array = pts[i]
 			var id := road_graph.add_point(Vector3(float(p[0]), 0, float(p[1])))
-			road_graph.add_road(prev, id, width, major)
+			road_graph.add_road(prev, id, width, major, lanes)
 			prev = id
-		road_graph.add_road(prev, ids[int(e["b"])], width, major)
+		road_graph.add_road(prev, ids[int(e["b"])], width, major, lanes)
 
 
 ## Index the same asphalt geometry that chunks render, including mitered bends.
@@ -435,6 +445,13 @@ func _pick_seven_stores() -> void:
 	for s: Dictionary in chosen:
 		s["seven"] = true
 		seven_stores.append(Vector3(float(s["x"]), 0, float(s["z"])))
+	# about one in seven of the other stalls is a water refilling station (drinks only)
+	for list: Array in _stalls_by_chunk.values():
+		for s: Dictionary in list:
+			var pos := Vector3(float(s["x"]), 0, float(s["z"]))
+			if not s.get("seven", false) and posmod(hash(Vector2i(roundi(pos.z), roundi(pos.x))), 7) == 3:
+				s["water"] = true
+				water_stations.append(pos)
 
 
 # --- Materials & shared meshes --------------------------------------------------------
@@ -461,6 +478,7 @@ func _make_materials() -> void:
 	_mat_water = TextureFactory.material(TextureFactory.water(), true, 0.2)
 	_mat_paint = StandardMaterial3D.new()
 	_mat_paint.albedo_color = Color("#e8e6d9")
+	_mat_paint.vertex_color_use_as_albedo = true
 	_mat_flat = StandardMaterial3D.new()
 	_mat_flat.vertex_color_use_as_albedo = true
 	_mat_flat.roughness = 0.9
@@ -627,8 +645,7 @@ func _prepare_chunk(key: String) -> Dictionary:
 		if k != "service":
 			_strip(out["side"], pts, w * 0.5 + 1.8, 0.02, 4.0)
 		_strip(out["road"], pts, w * 0.5, 0.04 + lift, 5.0)
-		if w >= 9.0:
-			_dashes(out["paint"], pts, 0.06 + lift)
+		_lane_paint(out["paint"], pts, w, 0.06 + lift)
 		if w >= 6.0 and k != "service":
 			_street_posts(pts, w, out["posts"], out["lamps"], out["wires"])
 	# Small parks / water areas + trees in parks
@@ -646,9 +663,16 @@ func _prepare_chunk(key: String) -> Dictionary:
 	kit.glass = out["glass"]
 	kit.full = _full_detail
 	var streets := BuildingKit.street_index(data.get("roads", []))
+	var doors: Array = []
 	for bd: Dictionary in data.get("buildings", []):
 		_add_building(bd, kit, streets, faces)
+		var door := _npc_door(bd, streets, key, doors.size())
+		if not door.is_empty():
+			doors.append(door)
 	out["faces"] = faces
+	out["doors"] = doors
+	for cr: Dictionary in _crossings_by_chunk.get(key, []):
+		_zebra(out["paint"], cr)
 	out["billboards"] = Billboards.plan(self, key, data)
 	return out
 
@@ -757,9 +781,12 @@ func _strip(mb: MeshBuilder, pts: PackedVector2Array, half_w: float, y: float, u
 		along += seg
 
 
-## Dashed center line: 3 m paint, 4 m gap.
-func _dashes(mb: MeshBuilder, pts: PackedVector2Array, y: float) -> void:
+## Dashed line: 3 m paint, 4 m gap (`gap` 0 = a solid line), `offset` meters to the left of
+## the road's middle.
+func _dashes(mb: MeshBuilder, pts: PackedVector2Array, y: float, offset: float = 0.0,
+		gap: float = 4.0, color: Color = Color.WHITE, half: float = 0.11) -> void:
 	var phase := 0.0
+	var dash := 3.0 if gap > 0.0 else 1.0e9
 	for i in pts.size() - 1:
 		var a := pts[i]
 		var b := pts[i + 1]
@@ -767,16 +794,119 @@ func _dashes(mb: MeshBuilder, pts: PackedVector2Array, y: float) -> void:
 		if seg < 0.5:
 			continue
 		var dir := (b - a) / seg
-		var nrm := Vector2(-dir.y, dir.x) * 0.11
+		var side := Vector2(-dir.y, dir.x)
+		var nrm := side * half
+		var shift := side * offset
 		var t := phase
 		while t < seg:
-			var t1 := minf(t + 3.0, seg)
-			var p0 := a + dir * t
-			var p1 := a + dir * t1
-			mb.add_flat_quad_uv(p0 + nrm, p0 - nrm, p1 - nrm, p1 + nrm, y, Color.WHITE,
+			var t1 := minf(t + dash, seg)
+			var p0 := a + dir * t + shift
+			var p1 := a + dir * t1 + shift
+			mb.add_flat_quad_uv(p0 + nrm, p0 - nrm, p1 - nrm, p1 + nrm, y, color,
 				Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
-			t += 7.0
-		phase = t - seg
+			t += dash + gap
+		phase = t - seg if gap > 0.0 else 0.0
+
+
+## Lane markings (RoadRules lanes per side): one lane each way = dashed middle line on wider
+## streets; two or three = a double yellow line in the middle and dashed white lines between lanes.
+func _lane_paint(mb: MeshBuilder, pts: PackedVector2Array, w: float, y: float) -> void:
+	if pts.size() < 2:
+		return
+	var lanes := _lanes_for(pts, w)
+	if lanes <= 1:
+		if w >= 9.0:
+			_dashes(mb, pts, y)
+		return
+	var yellow := Color("#f2c230")
+	_dashes(mb, pts, y, 0.17, 0.0, yellow, 0.08)
+	_dashes(mb, pts, y, -0.17, 0.0, yellow, 0.08)
+	var lane_w := RoadRules.lane_width(w, lanes)
+	for k in range(1, lanes):
+		_dashes(mb, pts, y, lane_w * k, 6.0, Color.WHITE, 0.07)
+		_dashes(mb, pts, y, -lane_w * k, 6.0, Color.WHITE, 0.07)
+
+
+## Lanes of a chunk's road piece: the same number traffic uses (from the road graph).
+func _lanes_for(pts: PackedVector2Array, w: float) -> int:
+	var mid := pts[pts.size() / 2] if pts.size() > 2 else (pts[0] + pts[1]) * 0.5
+	var near := road_graph.segments_near(Vector3(mid.x, 0, mid.y), 30.0)
+	var best := -1
+	var best_d := 9.0
+	for idx in near:
+		var seg: Dictionary = road_graph.segments[idx]
+		if absf(float(seg["width"]) - w) > 0.5:
+			continue
+		var ends := road_graph.segment_ends(seg)
+		var d := Geometry2D.get_closest_point_to_segment(mid, Vector2(ends[0].x, ends[0].z),
+			Vector2(ends[1].x, ends[1].z)).distance_to(mid)
+		if d < best_d:
+			best_d = d
+			best = int(seg["lanes"])
+	return best if best > 0 else RoadRules.lanes_per_side("", w)
+
+
+## A zebra crossing: white bars across the road, 0.5 m wide with 0.5 m gaps, 3 m long.
+func _zebra(mb: MeshBuilder, cr: Dictionary) -> void:
+	var c: Vector3 = cr["pos"]
+	var along: Vector3 = cr["along"]
+	var a := Vector2(along.x, along.z)
+	var across := Vector2(-a.y, a.x)
+	var half := float(cr["half"]) - 0.3
+	var center := Vector2(c.x, c.z)
+	var s := -half + 0.25
+	while s < half - 0.2:
+		var p := center + across * s
+		var q := center + across * minf(s + 0.5, half)
+		mb.add_flat_quad_uv(p - a * 1.5, q - a * 1.5, q + a * 1.5, p + a * 1.5, 0.068, Color.WHITE,
+			Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
+		s += 1.0
+
+
+## Zebra crossings at every intersection and by schools, malls, markets and the plaza.
+func _build_crossings() -> void:
+	var keys: Array = []
+	for lm in landmarks:
+		keys.append(Vector3(float(lm["x"]), 0, float(lm["z"])))
+	for p in places:
+		if str(p["type"]) in ["mall", "driving_school", "karinderya", "sari_sari", "clinic", "motor_shop"]:
+			keys.append(p["door"])
+	road_graph.build_crossings(keys)
+	for cr in road_graph.crossings:
+		var pos: Vector3 = cr["pos"]
+		var key := "%d_%d" % [floori(pos.x / _chunk_size), floori(pos.z / _chunk_size)]
+		if not _crossings_by_chunk.has(key):
+			_crossings_by_chunk[key] = []
+		(_crossings_by_chunk[key] as Array).append(cr)
+
+
+## The front door of a home (a person lives behind it): the middle of the wall that faces the
+## nearest street, a step outside. Small and medium buildings only (not churches, malls...).
+func _npc_door(bd: Dictionary, streets: Dictionary, key: String, index: int) -> Dictionary:
+	var raw := _pts(bd["p"])
+	if raw.size() < 4 or str(bd.get("t", "")) in ["church", "cathedral", "religious", "school", "hospital"]:
+		return {}
+	var poly := raw.duplicate()
+	if BuildingKit._area(poly) < 0.0:
+		poly.reverse()
+	var area := BuildingKit._area(poly)
+	if area < 30.0 or area > 900.0:
+		return {}
+	var centre := BuildingKit._centroid(poly)
+	var street := BuildingKit.nearest_street(streets, centre)
+	if street.x == INF:
+		return {}
+	var front := BuildingKit._front_wall(poly, street)
+	var p0 := poly[front]
+	var p1 := poly[(front + 1) % poly.size()]
+	var length := p0.distance_to(p1)
+	var mid := (p0 + p1) * 0.5
+	if length < 3.0 or mid.distance_to(street) > 25.0:
+		return {}
+	var u := (p1 - p0) / length
+	var n := Vector2(u.y, -u.x)
+	return {"id": hash("%s#%d" % [key, index]), "pos": Vector3(mid.x + n.x * 0.9, 0, mid.y + n.y * 0.9),
+		"front": Vector3(n.x, 0, n.y), "wall": Vector3(mid.x, 0, mid.y), "key": key}
 
 
 ## Electric posts every ~40 m on one side, with a lamp over the road and sagging wires.
@@ -885,18 +1015,43 @@ func _add_stall_prop(root: Node3D, s: Dictionary, rng: RandomNumberGenerator) ->
 	root.add_child(lot)
 	if s.get("seven", false):
 		_build_seven(lot)
+		_solid_box(lot, Vector3(0, 1.45, 0.9), Vector3(3.4, 2.9, 1.2))
 		return
-	var awning := Color(["#e63946", "#2a9d8f", "#f4a261", "#3a86ff", "#ffbe0b"][rng.randi() % 5])
+	var water := bool(s.get("water", false))
+	var awning := Color("#3a86ff") if water else Color(["#e63946", "#2a9d8f", "#f4a261", "#3a86ff", "#ffbe0b"][rng.randi() % 5])
 	LowPoly.box(lot, Vector3(2.4, 1.0, 0.9), Color("#5a4632"), Vector3(0, 0.5, 0.6))        # counter
 	var aw := LowPoly.box(lot, Vector3(2.8, 0.08, 1.4), awning, Vector3(0, 2.4, 0.1))       # awning
 	aw.rotation.x = 0.22
 	LowPoly.box(lot, Vector3(0.1, 2.4, 0.1), Color("#6b5b4b"), Vector3(-1.3, 1.2, -0.5))
 	LowPoly.box(lot, Vector3(0.1, 2.4, 0.1), Color("#6b5b4b"), Vector3(1.3, 1.2, -0.5))
-	LowPoly.box(lot, Vector3(1.8, 0.5, 0.06), Color("#d62828"), Vector3(0, 2.85, -0.3))     # sign
-	var sign := LowPoly.label(lot, "SARI-SARI STORE\nBakal diri (Buy here)", Vector3(0, 3.45, -0.3), 0.3)
-	sign.modulate = Color("#ffe066")
+	LowPoly.box(lot, Vector3(1.8, 0.5, 0.06), Color("#1d6fd6") if water else Color("#d62828"), Vector3(0, 2.85, -0.3))
+	if water:   # blue water jugs on the counter
+		for i in 3:
+			LowPoly.box(lot, Vector3(0.3, 0.42, 0.3), Color("#7fc8f8"), Vector3(-0.6 + i * 0.6, 1.21, 0.6))
+	var sign := LowPoly.label(lot, "WATER REFILLING\nMalimpyo nga tubig" if water else "SARI-SARI STORE\nBuy here",
+		Vector3(0, 3.45, -0.3), 0.3)
+	sign.modulate = Color("#bde0fe") if water else Color("#ffe066")
 	sign.visibility_range_end = 60.0
 	MeshMerger.merge(lot, [], 250.0)
+	# solid: the counter and the two posts (people and you walk around it, not through it)
+	_solid_box(lot, Vector3(0, 0.5, 0.6), Vector3(2.4, 1.0, 0.9))
+	_solid_box(lot, Vector3(-1.3, 1.2, -0.5), Vector3(0.14, 2.4, 0.14))
+	_solid_box(lot, Vector3(1.3, 1.2, -0.5), Vector3(0.14, 2.4, 0.14))
+
+
+## A solid box (collision only) inside a lot, in the lot's own coordinates.
+func _solid_box(lot: Node3D, center: Vector3, size: Vector3) -> void:
+	var body: StaticBody3D = lot.get_node_or_null("Solid")
+	if body == null:
+		body = StaticBody3D.new()
+		body.name = "Solid"
+		lot.add_child(body)
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	cs.position = center
+	body.add_child(cs)
 
 
 ## A 6/Seven convenience store (a made-up brand in its own purple and yellow): glass front,
@@ -977,7 +1132,7 @@ func _build_places() -> void:
 				_build_cones(get_school_yard_center())
 			"gas_station":
 				_build_gas_station(lot, body)
-				LowPoly.label(lot, "Gasolinahan", Vector3(0, 7.2, 3.0), 0.9)
+				LowPoly.label(lot, "Gas Station", Vector3(0, 7.2, 3.0), 0.9)
 			"sari_sari", "karinderya":
 				# the building is part of the city chunk: only its name on the signboard here
 				var l := LowPoly.label(lot, str(p["name"]).to_upper(), Vector3(0, 3.27, 1.24), 0.34)

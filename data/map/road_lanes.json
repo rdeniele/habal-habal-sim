@@ -1,0 +1,20 @@
+{
+	"_help": "Lanes per side (each direction) for every road piece. Bacolod: at most 3 (big avenues like Lacson), most main roads 2, small streets 1. 'class_max' caps a road type; 'min_width_for' says how wide the road must be for 2 or 3 lanes; 'names' forces a street (all of its pieces); 'segments' forces single pieces by their x,z midpoint rounded to the meter ('x,z': lanes). A lane is never narrower than 'min_lane_width' meters, so a narrow piece of a big street keeps fewer lanes.",
+	"class_max": {
+		"motorway": 3, "trunk": 3, "primary": 3, "secondary": 3, "tertiary": 2,
+		"motorway_link": 1, "trunk_link": 1, "primary_link": 1, "secondary_link": 1, "tertiary_link": 1,
+		"unclassified": 2, "residential": 1, "living_street": 1, "service": 1, "road": 1
+	},
+	"class_default": {
+		"motorway": 2, "trunk": 2, "primary": 2, "secondary": 2, "tertiary": 2
+	},
+	"min_width_for": {"2": 9.0, "3": 16.0},
+	"min_lane_width": 2.6,
+	"names": {
+		"Lacson Street": 3,
+		"Araneta Avenue": 3,
+		"Carlos Hilado Highway": 2,
+		"Burgos Extension": 2
+	},
+	"segments": {}
+}

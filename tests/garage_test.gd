@@ -28,7 +28,7 @@ func _ready() -> void:
 	_check(bike_spots.size() >= 3 and bike_spots.size() <= 5, "showroom has %d bikes" % bike_spots.size())
 	player.teleport(rooms.room.to_global(bike_spots[0]["pos"]) + Vector3(0, 0.2, 0))
 	await _wait(0.3)
-	_check(rooms.prompt().begins_with("[E]  Tan-awa"), "[E] Tan-awa at a bike")
+	_check(rooms.prompt().begins_with("[E]  Look at"), "[E] Look at a bike")
 	game._interact()
 	await _wait(0.4)
 	_check(card.visible and card.can_afford(), "the bike card opens")
@@ -42,7 +42,7 @@ func _ready() -> void:
 	_check(card.visible and not card.can_afford(), "card knows you can't afford it")
 	await _shot("garage_02_kulang")
 	game._buy_bike("bughaw_alon", 0)
-	_check(GameState.money == 1000 and GameState.garage.is_empty(), "Kulang ang kwarta: nothing bought")
+	_check(GameState.money == 1000 and GameState.garage.is_empty(), "not enough money: nothing bought")
 	card.close_card()
 
 	# buy one while you already ride your own: it goes to the garage
@@ -71,7 +71,7 @@ func _ready() -> void:
 	_check(rack.size() == 1, "house has a key rack")
 	player.teleport(rooms.room.to_global(rack[0]["pos"]) + Vector3(0, 0.2, 0))
 	await _wait(0.3)
-	_check(rooms.prompt().begins_with("[E]  Garahe"), "[E] Garahe at the key rack")
+	_check(rooms.prompt().begins_with("[E]  Garage"), "[E] Garage at the key rack")
 	var old_uid := GameState.current_bike_uid
 	game._ride_garage_bike(0)
 	_check(GameState.current_motor_id == "bughaw_alon" and GameState.motor_color_index == 1, "now riding the new bike")

@@ -731,6 +731,12 @@ func set_map_enforcers(positions: PackedVector3Array) -> void:
 		m.enforcers = positions
 
 
+## Where the police are searching for you ({} = not searching).
+func set_police_search(area: Dictionary) -> void:
+	for m: Minimap in _maps():
+		m.police_search = area
+
+
 ## Today's flood / roadworks / traffic areas.
 func set_map_zones(zones: Array[Dictionary], color: Color) -> void:
 	for m: Minimap in _maps():

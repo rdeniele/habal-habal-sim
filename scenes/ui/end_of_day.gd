@@ -38,7 +38,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 12)
 	panel.add_child(col)
 	_title = _label(col, "", 28, INK)
-	_label(col, "Summary sang adlaw (Today's summary)", 14, MUTED)
+	_label(col, "Today's summary", 14, MUTED)
 	_rows = GridContainer.new()
 	_rows.columns = 2
 	_rows.add_theme_constant_override("h_separation", 40)
@@ -85,7 +85,7 @@ func show_summary(data: Dictionary) -> void:
 		var l := _label(_notes, str(n), 14, BAD)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 420
-	_button.text = "Matulog (Sleep)  →  Day %d      [E / Enter]" % (int(data["day"]) + 1)
+	_button.text = "Sleep  →  Day %d      [E / Enter]" % (int(data["day"]) + 1)
 	visible = true
 	_shown_msec = Time.get_ticks_msec()
 	await dismissed

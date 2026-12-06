@@ -38,7 +38,7 @@ const RAGDOLL_TENSION := 0.02        # muscles holding arms and legs out (0 = we
 const RAGDOLL_BOUNCE := 0.28         # how much a hard hit on the ground bounces
 
 # --- Doors & rooms ------------------------------------------------------------
-const DOOR_RADIUS := 2.2             # how close to a door you must be to see "[E]  Sulod"
+const DOOR_RADIUS := 2.2             # how close to a door you must be to see "[E]  Enter"
 const DOOR_FADE := 0.35              # seconds to fade to black going in or out (and back)
 const ENTERABLE_SHOPS := 4           # city shops near home you can walk into (sari-sari / karinderya)
 

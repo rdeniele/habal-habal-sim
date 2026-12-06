@@ -32,8 +32,8 @@ func _ready() -> void:
 		var door: Vector3 = place["door"]
 		player.teleport(door + Vector3(0, 0.2, 0))
 		await _wait(0.3)
-		_check(game.hud._prompt_label.text.begins_with("[E]  Sulod") if game.hud.get("_prompt_label") != null
-			else rooms.prompt().begins_with("[E]  Sulod"), "%s: [E] Sulod at the door" % type)
+		_check(game.hud._prompt_label.text.begins_with("[E]  Enter") if game.hud.get("_prompt_label") != null
+			else rooms.prompt().begins_with("[E]  Enter"), "%s: [E] Enter at the door" % type)
 		game._interact()
 		await _wait(1.2)
 		_check(rooms.inside and rooms.place.get("id") == place["id"], "%s: inside after E" % type)
@@ -62,7 +62,7 @@ func _ready() -> void:
 		# back out through the door
 		player.teleport(rooms.room.to_global(rooms.room.exit_point) + Vector3(0, 0.2, 0))
 		await _wait(0.3)
-		_check(rooms.prompt() == "[E]  Gawas  (Exit)", "%s: [E] Gawas at the inside door" % type)
+		_check(rooms.prompt() == "[E]  Exit", "%s: [E] Exit at the inside door" % type)
 		game._interact()
 		await _wait(1.2)
 		_check(not rooms.inside, "%s: outside again" % type)

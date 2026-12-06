@@ -258,7 +258,7 @@ func _pay(price: int) -> bool:
 	if GameState.spend(price):
 		game._play(Sfx.cash())
 		return true
-	game.hud.show_toast("Kulang ang kwarta! (Not enough money)", 2.5)
+	game.hud.show_toast("Not enough money!", 2.5)
 	return false
 
 

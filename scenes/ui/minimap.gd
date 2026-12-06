@@ -22,6 +22,14 @@ const PIN_COLOR := Color("#ff5dc8")
 const MOTOR_COLOR := Color("#ff7b54")
 const LANDMARK_COLOR := Color("#c77dff")
 const ENFORCER_COLOR := Color("#d4ff3a")
+const DRINK_COLOR := Color("#4cc9f0")
+const GAS_COLOR := Color("#e63946")
+const SEARCH_COLOR := Color(0.3, 0.55, 1.0, 0.22)
+## Map filters (shared by every map). Click the legend on the big map (M) to switch them.
+static var show_food := true
+static var show_drinks := true
+static var show_gas := true
+const LEGEND := [["food", "Food", "#f4a261"], ["drinks", "Drinks / water", "#4cc9f0"], ["gas", "Gas", "#e63946"]]
 const ICONS := {
 	"home": ["H", Color("#ffd166")],
 	"gas_station": ["G", Color("#e63946")],
@@ -82,6 +90,10 @@ var _packed := false
 var _minor := PackedVector2Array()
 var _major := PackedVector2Array()
 var _stalls := PackedVector2Array()
+var _drink_dots := PackedVector2Array()
+var _stall_kind := {}            # stall position -> "food" / "drinks"
+var _stall_kind_n := -1
+var police_search := {}          # {"pos": Vector3, "radius": float} while police look for you
 
 
 func _ready() -> void:
@@ -113,6 +125,17 @@ func _gui_input(event: InputEvent) -> void:
 	_update_transform()
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			var hit := _legend_hit(mb.position)
+			if hit != "":
+				match hit:
+					"food": show_food = not show_food
+					"drinks": show_drinks = not show_drinks
+					"gas": show_gas = not show_gas
+				_packed = false
+				_view_changed()
+				accept_event()
+				return
 		match mb.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				if mb.pressed:
@@ -259,6 +282,7 @@ func _pack_full_map() -> void:
 	_minor.clear()
 	_major.clear()
 	_stalls.clear()
+	_drink_dots.clear()
 	var rg := world.road_graph
 	for seg in rg.segments:
 		var ends := rg.segment_ends(seg)
@@ -266,8 +290,62 @@ func _pack_full_map() -> void:
 		arr.append(Vector2(ends[0].x, ends[0].z))
 		arr.append(Vector2(ends[1].x, ends[1].z))
 	for s in world.food_stalls:
-		_stalls.append(Vector2(s.x - 4.0, s.z))   # a short thick line = a little square dot
-		_stalls.append(Vector2(s.x + 4.0, s.z))
+		var kind := stall_kind(s)
+		if not _shown(kind):
+			continue
+		var arr := _drink_dots if kind == "drinks" else _stalls
+		arr.append(Vector2(s.x - 4.0, s.z))   # a short thick line = a little square dot
+		arr.append(Vector2(s.x + 4.0, s.z))
+
+
+## "food" or "drinks" (6/Seven stores and water refilling stations).
+func stall_kind(s: Vector3) -> String:
+	if _stall_kind_n != world.food_stalls.size():
+		_stall_kind_n = world.food_stalls.size()
+		_stall_kind.clear()
+		for w in world.water_stations:
+			_stall_kind[w] = "drinks"
+		for w in world.seven_stores:
+			_stall_kind[w] = "drinks"
+	return _stall_kind.get(s, "food")
+
+
+func _shown(kind: String) -> bool:
+	match kind:
+		"food": return show_food
+		"drinks": return show_drinks
+		"gas": return show_gas
+	return true
+
+
+func _legend_rect(i: int) -> Rect2:
+	return Rect2(Vector2(12, size.y - 40 - (LEGEND.size() - i) * 24), Vector2(150, 21))
+
+
+## Which legend row (if any) is under this screen point ("" = none).
+func _legend_hit(p: Vector2) -> String:
+	if not full:
+		return ""
+	for i in LEGEND.size():
+		if _legend_rect(i).has_point(p):
+			return str(LEGEND[i][0])
+	return ""
+
+
+func _draw_legend() -> void:
+	var o := _overlay
+	var bg := Rect2(_legend_rect(0).position - Vector2(6, 6), Vector2(162, LEGEND.size() * 24 + 8))
+	o.draw_rect(bg, Color(0, 0, 0, 0.55))
+	for i in LEGEND.size():
+		var r := _legend_rect(i)
+		var on := _shown(str(LEGEND[i][0]))
+		var c := Color(str(LEGEND[i][2]))
+		o.draw_rect(Rect2(r.position + Vector2(2, 3), Vector2(15, 15)), c if on else Color(c, 0.25))
+		o.draw_rect(Rect2(r.position + Vector2(2, 3), Vector2(15, 15)), Color.WHITE, false, 1.0)
+		if on:
+			o.draw_string(_font, r.position + Vector2(4, 16), "✓", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#1d2733"))
+		o.draw_string(_font, r.position + Vector2(24, 15), str(LEGEND[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
+			Color(1, 1, 1, 0.95 if on else 0.45))
 
 
 func _draw_full_roads() -> void:
@@ -283,6 +361,8 @@ func _draw_full_roads() -> void:
 		draw_multiline(_major, MAJOR_ROAD_COLOR, 2.4 * px)
 	if not _stalls.is_empty():
 		draw_multiline(_stalls, STALL_COLOR, 3.0 * px)
+	if not _drink_dots.is_empty():
+		draw_multiline(_drink_dots, DRINK_COLOR, 3.0 * px)
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -317,6 +397,12 @@ func _draw_overlay() -> void:
 	# Today's bad areas (CityDay), under the GPS line
 	for z in zones:
 		o.draw_circle(_to_screen(z["pos"]), maxf(float(z["radius"]) * _scale, 3.0), zone_color)
+	# Where the police are looking for you
+	if not police_search.is_empty():
+		var sc := _to_screen(police_search["pos"])
+		var sr := maxf(float(police_search["radius"]) * _scale, 6.0)
+		o.draw_circle(sc, sr, SEARCH_COLOR)
+		o.draw_arc(sc, sr, 0.0, TAU, 48, Color(0.45, 0.65, 1.0, 0.85), 2.0)
 
 	if route.size() >= 2:
 		var pts := PackedVector2Array()
@@ -330,9 +416,12 @@ func _draw_overlay() -> void:
 		for s in world.food_stalls:
 			if Vector2(s.x - center.x, s.z - center.z).length() > stall_r:
 				continue
+			var kind := stall_kind(s)
+			if not _shown(kind):
+				continue
 			var sp := _to_screen(s)
 			if rect.grow(-4).has_point(sp):
-				o.draw_circle(sp, 3.0, STALL_COLOR)
+				o.draw_circle(sp, 3.0, DRINK_COLOR if kind == "drinks" else STALL_COLOR)
 		# Traffic enforcers nearby (so you know which crossings are watched)
 		for e in enforcers:
 			var ep := _to_screen(e)
@@ -357,6 +446,10 @@ func _draw_overlay() -> void:
 	for place in world.places:
 		var type: String = place.get("type", place["id"])
 		if not ICONS.has(type):
+			continue
+		if type == "gas_station" and not show_gas:
+			continue
+		if (type == "karinderya" or type == "sari_sari") and not show_food:
 			continue
 		var icon: Array = ICONS[type]
 		var pos := _to_screen(place["door"])
@@ -409,6 +502,7 @@ func _draw_overlay() -> void:
 		var north := (Vector2(0, -1).rotated(view_yaw) * (minf(size.x, size.y) * 0.5 - 12.0)) + _origin
 		o.draw_string(_font, north + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ff6b6b"))
 	else:
+		_draw_legend()
 		o.draw_string(_font, Vector2(12, size.y - 12),
 			"Wheel / + -: zoom (%.0fx)   Drag: move   Space: find me   Click: pin   Right click: remove pin   Esc: close" % map_zoom,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.85))

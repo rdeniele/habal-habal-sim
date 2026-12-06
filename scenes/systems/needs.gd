@@ -68,9 +68,9 @@ func _physics_process(delta: float) -> void:
 	# Sleepy riding: the motor drifts a little when energy is low.
 	motor.drowsiness = clampf((15.0 - GameState.energy) / 15.0, 0.0, 1.0) if riding else 0.0
 
-	_warn("hunger", GameState.hunger, "Gutom na ko! (I'm hungry)\nBuy food at a sari-sari store (orange dots on the map).")
-	_warn("thirst", GameState.thirst, "Uhaw na ko! (I'm thirsty)\nBuy a drink at a sari-sari store.")
-	_warn("energy", GameState.energy, "Antok na ko... (I'm sleepy)\nTake a break: stand still on foot to rest, or have coffee.")
+	_warn("hunger", GameState.hunger, "I'm hungry!\nBuy food at a sari-sari store (orange dots on the map).")
+	_warn("thirst", GameState.thirst, "I'm thirsty!\nBuy a drink at a sari-sari store.")
+	_warn("energy", GameState.energy, "I'm sleepy...\nTake a break: stand still on foot to rest, or have coffee.")
 
 
 ## Warn once when a meter drops below WARN_AT; re-arms when it goes back up.

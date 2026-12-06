@@ -71,7 +71,7 @@ var _mirrors: Array[Dictionary] = []   # {"viewport": SubViewport, "camera": Cam
 var _mirrors_active := false
 var _mirror_hold := 0.0
 var _headlight: SpotLight3D
-var _paint: StandardMaterial3D
+var _paint: ShaderMaterial
 var _crash_cooldown := 0.0
 var _bump_cooldown := 0.0
 
@@ -104,10 +104,7 @@ func _ready() -> void:
 	shape.position = Vector3(0, 0.5, 0)
 	add_child(shape)
 
-	_paint = StandardMaterial3D.new()
-	_paint.roughness = 0.32
-	_paint.metallic = 0.2
-	_paint.metallic_specular = 0.6
+	_paint = paint_material(Color.WHITE)
 	_build_model()
 	_setup_audio()
 	if motor_id == "":
@@ -169,7 +166,7 @@ func apply_upgrades(fitted: Dictionary) -> void:
 	if int(upgrades.get("visor", 0)) > 0:
 		var visor := Node3D.new()
 		_fork.add_child(visor)
-		var z := -0.53 if _model_path == CLASSIC_PATH else -0.48
+		var z := -0.53 if _is_classic() else -0.48
 		visor.transform = _rel_to(_fork, _lean_pivot).affine_inverse() \
 			* Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-28.0)), Vector3(0, 1.22, z))
 		_parts.append(visor)
@@ -218,7 +215,7 @@ func take_damage(amount: float) -> void:
 
 
 func set_paint(color: Color) -> void:
-	_paint.albedo_color = color
+	_paint.set_shader_parameter("paint", color)
 
 
 ## Show/hide the motor completely (no collision either). Used before you own one.
@@ -322,7 +319,7 @@ func _build_mirrors() -> void:
 		sv.add_child(cam)
 		var glass := MeshInstance3D.new()
 		# the same rounded outline as the mirror housing on this model
-		glass.mesh = _rounded_face(0.072, 0.046, 2.2 if _model_path == CLASSIC_PATH else 2.4)
+		glass.mesh = _rounded_face(0.072, 0.046, 2.2 if _is_classic() else 2.4)
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.albedo_texture = sv.get_texture()
@@ -661,7 +658,7 @@ func _update_visuals(delta: float, steer: float, top: float) -> void:
 	_rear_wheel.rotation.x -= spin
 
 
-# --- Model (made in Blender: tools/blender/make_scooter.py) -------------------
+# --- Model (made in Blender: tools/blender/make_bikes_lowpoly.py) -------------------
 
 func _build_model() -> void:
 	_lean_pivot = Node3D.new()
@@ -690,7 +687,14 @@ func _build_model() -> void:
 
 
 static func _path_for(motor_stats: Dictionary) -> String:
-	return CLASSIC_PATH if str(motor_stats.get("style", "")) == "classic" else MODEL_PATH
+	var fallback := "classic" if str(motor_stats.get("style", "")) == "classic" else "scooter"
+	return "res://assets/vehicles/%s.glb" % str(motor_stats.get("model", fallback))
+
+
+## The classic has a round speedometer and its own dashboard / visor / phone spots;
+## all the other models share the scooter's.
+func _is_classic() -> bool:
+	return _model_path == CLASSIC_PATH
 
 
 ## The motorcycle's body (made in Blender). Both styles use the same part names.
@@ -754,8 +758,8 @@ func _build_dashboard() -> void:
 	var dash := Node3D.new()
 	dash.name = "Dashboard"
 	_fork.add_child(dash)
-	var classic := _model_path == CLASSIC_PATH
-	# where the dashboard is on each model, and how it faces (see tools/blender/make_*.py)
+	var classic := _is_classic()
+	# where the dashboard is on each model, and how it faces (see tools/blender/make_bikes_lowpoly.py)
 	var spot := Vector3(0, 1.099, -0.4687) if classic else Vector3(0, 1.0815, -0.377)
 	var tilted := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-110.8 if classic else -58.0)), spot)
 	dash.transform = _rel_to(_fork, _lean_pivot).affine_inverse() * tilted
@@ -812,7 +816,7 @@ func _update_dashboard() -> void:
 	var lit := ceili(ratio * DASH_SEGMENTS)
 	for i in DASH_SEGMENTS:
 		_dash_bars[i].material_override = _dash_bar_mats[0] if i >= lit else _dash_bar_mats[2 if low else 1]
-	if _model_path == CLASSIC_PATH:
+	if _is_classic():
 		_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%s%.1f L" % ["LOW " if low else "", fuel_liters]
 	else:
 		_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%sGAS %.1f L · %.0f km" % ["LOW " if low else "", fuel_liters, get_range_km()]
@@ -898,7 +902,7 @@ func _build_phone_holder() -> void:
 	var holder := Node3D.new()
 	holder.name = "PhoneHolder"
 	_fork.add_child(holder)
-	var z := -0.43 if _model_path == CLASSIC_PATH else -0.37
+	var z := -0.43 if _is_classic() else -0.37
 	# tilted up and turned a little toward your eyes
 	var tilted := Transform3D(Basis(Vector3.UP, -0.35) * Basis(Vector3.RIGHT, deg_to_rad(-40.0)), Vector3(0.18, 1.21, z))
 	holder.transform = _rel_to(_fork, _lean_pivot).affine_inverse() * tilted
@@ -936,7 +940,7 @@ func _make_grips() -> void:
 		var g := Node3D.new()
 		g.name = "GripL" if side < 0.0 else "GripR"
 		_fork.add_child(g)
-		# grip middle in the scooter's space (from tools/blender/make_scooter.py), into the fork's space
+		# grip middle in the scooter's space (from tools/blender/make_bikes_lowpoly.py), into the fork's space
 		var model_pos := Vector3(side * 0.3, 1.025, -0.388)
 		var fork_xf := _rel_to(_fork, _lean_pivot)
 		g.transform = Transform3D(Basis.IDENTITY, fork_xf.affine_inverse() * model_pos)
@@ -972,6 +976,8 @@ func _build_rider() -> void:
 	_mirror_rider.pose_sit()
 	_mirror_rider.position = _rider.position
 	_mirror_rider.hand_targets = _rider.hand_targets
+	_rider.set_helmet(GameState.helmet == "head")
+	_mirror_rider.set_helmet(GameState.helmet == "head")
 	_set_layers(_mirror_rider, LAYER_MIRROR_ONLY)
 	_update_mirror_rider()
 
@@ -989,6 +995,15 @@ static func _set_layers(node: Node, layers: int) -> void:
 		(node as VisualInstance3D).layers = layers
 	for c in node.get_children():
 		_set_layers(c, layers)
+
+
+## Helmet on the rider's head or not (GameState.helmet: "head" / "box").
+func set_rider_helmet(on: bool) -> void:
+	for rider: CharacterModel in [_rider, _mirror_rider]:
+		if rider != null:
+			rider.set_helmet(on)
+	if _mirror_rider != null:
+		_set_layers(_mirror_rider, LAYER_MIRROR_ONLY)
 
 
 ## Put the rider (and the copy the mirrors see) in a raincoat, or take it off.
@@ -1010,8 +1025,66 @@ func refresh_rider() -> void:
 	_build_rider()
 
 
-## Swap the model's materials by name: "Paint" gets the motor's color, the lights glow.
+## Swap the model's materials by name: "Paint" gets the motor's color, "Body" shows its baked
+## colors, the lights glow.
 func _apply_model_materials(node: Node) -> void:
+	dress_model(node, _paint)
+
+
+# --- Flat low-poly look (see tools/blender/make_bikes_lowpoly.py) -------------------
+# The models carry their light and teal shadow in vertex colors. "Body" faces have their real
+# colors; "Paint" faces only say how lit they are (1 = light, 0.6 = normal, 0 = shadow) and
+# the paint shader adds the bike's color with the same steps as the Blender script.
+
+static var _body_mat: ShaderMaterial
+static var _paint_shader: Shader
+
+
+static func body_material() -> ShaderMaterial:
+	if _body_mat == null:
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+void fragment() {
+	ALBEDO = COLOR.rgb;   // already linear (glTF)
+	ROUGHNESS = 0.8;
+	SPECULAR = 0.3;
+}
+"""
+		_body_mat = ShaderMaterial.new()
+		_body_mat.shader = sh
+	return _body_mat
+
+
+static func paint_material(color: Color) -> ShaderMaterial:
+	if _paint_shader == null:
+		_paint_shader = Shader.new()
+		_paint_shader.code = """shader_type spatial;
+uniform vec4 paint : source_color = vec4(1.0);
+vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+void fragment() {
+	vec3 c = to_srgb(paint.rgb);
+	float lit = COLOR.r;   // 1 light, ~0.32 normal (0.6 before linear), 0 shadow
+	if (lit > 0.8) {
+		float k = min(0.07, max(c.r, max(c.g, c.b)) * 0.12);
+		c = vec3(c.r * 1.2 + k, c.g * 1.22 + k, c.b * 1.04);
+	} else if (lit < 0.15) {
+		c = c * 0.5 + vec3(0.03, 0.12, 0.14);   // teal shadow
+	}
+	ALBEDO = to_linear(clamp(c, 0.0, 1.0));
+	ROUGHNESS = 0.45;
+	SPECULAR = 0.45;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _paint_shader
+	mat.set_shader_parameter("paint", color)
+	return mat
+
+
+## Give a loaded bike model (and everything under it) its paint, baked colors and lights.
+## Used for pictures and traffic bikes, where nothing else changes the colors.
+static func dress_model(node: Node, paint: Material) -> void:
 	var mi := node as MeshInstance3D
 	if mi != null and mi.mesh != null:
 		for i in mi.mesh.get_surface_count():
@@ -1020,7 +1093,9 @@ func _apply_model_materials(node: Node) -> void:
 				continue
 			match m.resource_name:
 				"Paint":
-					mi.set_surface_override_material(i, _paint)
+					mi.set_surface_override_material(i, paint)
+				"Body":
+					mi.set_surface_override_material(i, body_material())
 				"HeadLight":
 					mi.set_surface_override_material(i, LowPoly.glow(Color("#fff6d5"), 3.0))
 				"TailLight":
@@ -1028,7 +1103,7 @@ func _apply_model_materials(node: Node) -> void:
 				"Signal":
 					mi.set_surface_override_material(i, LowPoly.glow(Color("#ff9a1a"), 0.6))
 	for c in node.get_children():
-		_apply_model_materials(c)
+		dress_model(c, paint)
 
 
 # --- Engine + horn sound, generated in code --------------------------------

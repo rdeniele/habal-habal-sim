@@ -63,7 +63,7 @@ func start() -> void:
 	_marker.material_override = _marker_mat
 	_marker.visible = false
 	_room.add_child(_marker)
-	_game.hud.show_toast("EDIT MODE: Klik para kuhaon / ibutang · R liko · Del tago · N dugang · B tapos", 5.0)
+	_game.hud.show_toast("EDIT MODE: Click to pick up / place · R rotate · Del remove · N add furniture · B done", 5.0)
 
 
 func stop() -> void:
@@ -81,14 +81,14 @@ func stop() -> void:
 	_grid.queue_free()
 	_marker.queue_free()
 	_game.cam.camera.make_current()
-	_game.hud.show_toast("Nasave ang imo balay. (House saved.)", 2.0)
+	_game.hud.show_toast("House saved.", 2.0)
 
 
 ## What the prompt line says while editing.
 func help_text() -> String:
 	if held != null:
 		return "[Klik] Ibutang   [R] Liko   [Del] Tago   [Esc] Balik"
-	return "[Klik] Kuha   [R] Liko   [Del] Tago   [N] Dugang   [B] Tapos"
+	return "[Click] Pick up   [R] Rotate   [Del] Remove   [N] Add   [B] Done"
 
 
 ## Keys and mouse while editing. Returns true if used (the game then ignores the event).
@@ -172,7 +172,7 @@ func store_piece() -> void:
 	if piece == null:
 		return
 	if str(piece.get_meta("id")) == "bed" and _count("bed") <= 1:
-		_game.hud.show_toast("Indi pwede: kinahanglan mo ang imo higdaan. (You need your bed.)", 2.5)
+		_game.hud.show_toast("You need your bed.", 2.5)
 		return
 	GameState.house_storage.append(str(piece.get_meta("id")))
 	if piece == held:
@@ -198,9 +198,9 @@ func open_add_menu() -> void:
 			"action": "hplace:" + id})
 	for f: Dictionary in Homes.FURNITURE:
 		var price := Homes.house_price(str(f["id"]))
-		rows.append({"text": "Bakal: %s  -  %s" % [f["name"], Economy.format_peso(price)], "action": "hbuy:" + str(f["id"]),
+		rows.append({"text": "Buy: %s  -  %s" % [f["name"], Economy.format_peso(price)], "action": "hbuy:" + str(f["id"]),
 			"enabled": price <= GameState.money})
-	_game.hud.home_menu.open_menu("Furniture", "Dugang sa imo balay. Ang ginbakal mo diri, ara dayon. (Bought pieces arrive right away.)", rows)
+	_game.hud.home_menu.open_menu("Furniture", "Add to your house. Bought pieces arrive right away.", rows)
 
 
 ## Take a stored piece out, or buy a new one: it starts in your hands.
@@ -208,7 +208,7 @@ func take_new(id: String, bought: bool) -> void:
 	if bought:
 		var price := Homes.house_price(id)
 		if price > GameState.money:
-			_game.hud.show_toast("Kulang ang kwarta! (Not enough money)", 2.5)
+			_game.hud.show_toast("Not enough money!", 2.5)
 			return
 		GameState.add_money(-price)
 		_game._play(Sfx.cash())

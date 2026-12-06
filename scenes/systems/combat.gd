@@ -94,7 +94,22 @@ func is_in_combat() -> bool:
 
 func _can_fight() -> bool:
 	return player_on_foot() and player.input_enabled and not hud.is_menu_open() \
-		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _hands_busy()
+
+
+## One thing at a time: looking at the phone, petting, or carrying an animal uses your hands,
+## so you can't punch, block or dodge until you are done with it.
+func _hands_busy() -> bool:
+	return hud.phone.is_open or hud.dialog_box.is_open or game.pet_care.is_petting() or game.pet_care.held != null or player.is_consuming()
+
+
+## Drop the fight right away (you started something else): no punch, no guard.
+func stand_down() -> void:
+	_punch_t = -1.0
+	_hit_pending = false
+	_combo = 0
+	_combo_window = 0.0
+	_stance = 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -109,7 +124,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func player_punch() -> void:
-	if _punch_t >= 0.0 or _dodge > 0.0 or not player_on_foot():
+	if _punch_t >= 0.0 or _dodge > 0.0 or not player_on_foot() or _hands_busy():
 		return
 	_combo = mini(_combo + 1, 3) if _combo_window > 0.0 else 1
 	_combo_window = 0.75
@@ -121,7 +136,7 @@ func player_punch() -> void:
 
 
 func player_dodge() -> void:
-	if _dodge > 0.0:
+	if _dodge > 0.0 or _hands_busy():
 		return
 	_dodge = 0.45
 	var back := Vector3(sin(player.get_facing_yaw()), 0, cos(player.get_facing_yaw()))
@@ -138,6 +153,12 @@ func _physics_process(delta: float) -> void:
 	_combo_window = maxf(0.0, _combo_window - delta)
 	_dodge = maxf(0.0, _dodge - delta)
 	_stance = maxf(0.0, _stance - delta)
+	if _hands_busy():
+		# the phone came out (or you started petting) in the middle of a punch: it stops
+		_punch_t = -1.0
+		_hit_pending = false
+		if not has_hostile():
+			_stance = 0.0
 	_focus_time = maxf(0.0, _focus_time - delta)
 	_alert_cooldown = maxf(0.0, _alert_cooldown - delta)
 	for f in fighters.duplicate():
@@ -156,7 +177,7 @@ func _physics_process(delta: float) -> void:
 
 	if player_on_foot():
 		_update_punch(delta)
-		if _stance > 0.0:
+		if _stance > 0.0 and not _hands_busy():
 			_pose_player(delta)
 
 	player.in_combat = is_in_combat()   # no health regen mid-fight
@@ -177,7 +198,8 @@ func _update_punch(delta: float) -> void:
 func player_pose() -> Dictionary:
 	return {"punch_t": _punch_t, "right": _punch_right,
 		"hook": _combo_step == 2,
-		"blocking": Input.is_action_pressed("block") and _punch_t < 0.0 and player_on_foot() and not hud.is_menu_open()}
+		"blocking": Input.is_action_pressed("block") and _punch_t < 0.0 and player_on_foot() and not hud.is_menu_open() \
+			and not _hands_busy()}
 
 
 func _pose_player(delta: float) -> void:
@@ -240,6 +262,7 @@ func _resolve_hit() -> void:
 
 func _hit_fighter(f: Fighter, dmg: float) -> void:
 	f.opponent = null   # you hit them: now they're angry at you
+	f.hurt_by_player = true
 	var dealt := f.take_hit(dmg)
 	focus = f
 	_focus_time = 4.0
@@ -249,7 +272,7 @@ func _hit_fighter(f: Fighter, dmg: float) -> void:
 	_alert_bystanders(f.global_position)
 	if f.mood == Fighter.Mood.DOWN and f.hp <= 0.0:
 		GameState.respect += 1
-		hud.show_toast("Panalo ka! Knocked them down.  +1 Respect (%d)" % GameState.respect, 3.0)
+		hud.show_toast("You won! Knocked them down.  +1 Respect (%d)" % GameState.respect, 3.0)
 		player.get_model().pose_victory()
 
 
@@ -257,7 +280,7 @@ func _hit_fighter(f: Fighter, dmg: float) -> void:
 func damage_player(dmg: float, from: Fighter) -> void:
 	if _dodge > 0.0 or not player_on_foot():
 		return
-	var blocking := Input.is_action_pressed("block") and _punch_t < 0.0
+	var blocking := Input.is_action_pressed("block") and _punch_t < 0.0 and not _hands_busy()
 	player.health = maxf(0.0, player.health - dmg * (0.2 if blocking else 1.0))
 	if player.health <= 0.0 and not _lost:
 		_lost = true
@@ -294,8 +317,9 @@ func _alert_bystanders(where: Vector3) -> void:
 		elif roll < JOIN_CHANCE + FLEE_CHANCE:
 			var f := _convert_pedestrian(p)
 			f.set_mood(Fighter.Mood.FLEEING)
+			f.will_call_police = _rng.randf() < WorldRules.FLEE_CALLS_POLICE * 0.6   # a witness calls it in
 			if _rng.randf() < 0.5:
-				f.say(["Tabang! (Help!)", "Dalagan! (Run!)", "Ay, may away! (A fight!)"][_rng.randi() % 3], 2.0)
+				f.say(["Tabang!", "Dalagan!", "Ay, may away!"][_rng.randi() % 3], 2.0)
 
 
 ## A fight just started near your motor: a passenger on board gets scared and leaves.
@@ -322,12 +346,27 @@ func on_cut_off(v: TrafficVehicle) -> void:
 
 
 func car_punched(v: TrafficVehicle) -> void:
-	if v.stopped_for_rage:
+	if v.stopped_for_rage or v.parked or v.abandoned:
 		return
 	if _rng.randf() < CAR_PUNCH_RAGE_CHANCE:
 		start_road_rage(v, true)
+	elif _rng.randf() < 0.35 and GameState.story_done:
+		panic_out(v)   # scared: jumps out and runs, leaving it open
 	else:
 		v.honk()
+
+
+## The driver panics, jumps out and runs off: the vehicle is left there, unlocked.
+func panic_out(v: TrafficVehicle) -> void:
+	if not is_instance_valid(v) or v.stopped_for_rage:
+		return
+	v.stopped_for_rage = true
+	var f := _spawn_fighter(_driver_look(v))
+	var side := Vector3(-v.forward().z, 0, v.forward().x)
+	f.global_position = v.global_position - side * 1.6
+	f.home_vehicle = v
+	f.set_mood(Fighter.Mood.FLEEING)
+	f.say(["Tabang!", "Ay, Dios ko!", "Indi ako pagsakita!"][_rng.randi() % 3], 2.5)
 
 
 ## Two NPC drivers crashed: sometimes they get out and fight each other.
@@ -341,7 +380,7 @@ func start_npc_road_rage(a: TrafficVehicle, b: TrafficVehicle) -> void:
 	fa.opponent = fb
 	fb.opponent = fa
 	fa.say(DRIVER_LINES[_rng.randi() % DRIVER_LINES.size()], 3.5)
-	fb.say(["Ikaw ang wala mata! (YOU are the blind one!)", "Ano?! Away ta?! (What?! Want to fight?!)"][_rng.randi() % 2], 3.5)
+	fb.say(["Ikaw ang wala mata!", "Ano?! Away ta?!"][_rng.randi() % 2], 3.5)
 
 
 ## Two people on the street start fighting each other.
@@ -354,7 +393,7 @@ func start_street_fight(p1: Pedestrian, p2: Pedestrian) -> void:
 	f2.opponent = f1
 	f1.set_mood(Fighter.Mood.HOSTILE)
 	f2.set_mood(Fighter.Mood.HOSTILE)
-	f1.say(["Ano imo ginatan-aw?! (What are you looking at?!)", "Utang mo! (Pay your debt!)"][_rng.randi() % 2], 3.0)
+	f1.say(["Ano imo ginatan-aw?!", "Utang mo!"][_rng.randi() % 2], 3.0)
 	f2.say(["Gusto mo away?! (You want a fight?!)", "Halika! (Come on!)"][_rng.randi() % 2], 3.0)
 
 
@@ -397,7 +436,7 @@ func start_road_rage(v: TrafficVehicle, force: bool = false) -> void:
 	f.say(DRIVER_LINES[_rng.randi() % DRIVER_LINES.size()], 4.0)
 	focus = f
 	# Just a heads-up: you decide whether to ride off or get off and fight.
-	hud.show_toast("Galit ang driver! (The driver wants a fight)", 3.0)
+	hud.show_toast("The driver wants a fight!", 3.0)
 
 
 ## Rough distance check from a point to a vehicle's box.
@@ -435,9 +474,10 @@ func remove_fighter(f: Fighter) -> void:
 		focus = null
 	if is_instance_valid(f.home_vehicle):
 		var v := f.home_vehicle
-		if f.mood == Fighter.Mood.FLEEING and not v.rider_look().is_empty():
-			v.abandoned = true      # they ran off: the motor stays parked until you leave
-		else:
+		if f.mood == Fighter.Mood.FLEEING:
+			v.abandoned = true      # they ran off: the vehicle stays there, open, until you leave
+			v.locked = false
+		elif not v.parked:
 			v.set_rider(true)
 		v.stopped_for_rage = false
 	f.queue_free()
@@ -453,6 +493,44 @@ func _nearest_hostile(radius: float) -> Fighter:
 				best_d = d
 				best = f
 	return best
+
+
+## Someone on the street comes at you (a witness, an owner): they fight.
+func confront(p: Pedestrian, line: String) -> Fighter:
+	var f := _convert_pedestrian(p)
+	f.brave = 0.9
+	f.set_mood(Fighter.Mood.HOSTILE)
+	f.say(line, 3.0)
+	focus = f
+	return f
+
+
+## Someone on the street runs away from you (and maybe calls the police on the way).
+func scare(p: Pedestrian, line: String, calls_police: bool) -> Fighter:
+	var f := _convert_pedestrian(p)
+	f.set_mood(Fighter.Mood.FLEEING)
+	f.will_call_police = calls_police
+	f.say(line, 2.5)
+	return f
+
+
+## A person who isn't on the street yet (comes out of a house): `model` is their body.
+func spawn_person(model: CharacterModel, pos: Vector3) -> Fighter:
+	var holder := Node3D.new()
+	game.add_child(holder)
+	holder.add_child(model)
+	var f := _spawn_fighter(model.get_look(), model)
+	holder.queue_free()
+	f.global_position = pos
+	return f
+
+
+## A fleeing person got their phone out: the police are on the way.
+func police_called(f: Fighter) -> void:
+	if game.police == null or not GameState.story_done:
+		return
+	game.police.add_wanted(1, "assault")
+	hud.show_toast("Someone you fought called the police!", 3.0)
 
 
 ## Stop all fights right away (end of day, clinic, respawn...).

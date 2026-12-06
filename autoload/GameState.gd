@@ -29,6 +29,10 @@ var rent_unpaid_days: int = 0
 var respect: int = 0
 var style_points: int = 0
 var achievements: Array = []
+## The bike you ride was hotwired (not yours): shops won't buy it, police who catch you take it.
+var hot_bike: bool = false
+## Where your helmet is: "head" (wearing it) or "box" (in the motor's storage box).
+var helmet: String = "head"
 ## Food and drinks purchased for later use from the motorcycle's rear storage box.
 var motor_storage: Array[Dictionary] = []
 ## What you carry on you.
@@ -109,6 +113,8 @@ func reset_new_game() -> void:
 	achievements = []
 	motor_storage = []
 	backpack = []
+	hot_bike = false
+	helmet = "head"
 	upgrades = {}
 	home = Homes.new_home()
 	story_seen = []
@@ -223,7 +229,7 @@ func to_dict() -> Dictionary:
 		"garage": garage.duplicate(true), "current_bike_uid": current_bike_uid, "next_bike_uid": next_bike_uid,
 		"respect": respect, "reckless_count": reckless_count, "tickets": tickets, "player_name": player_name, "player_female": player_female, "has_license": has_license,
 		"style_points": style_points, "achievements": achievements.duplicate(), "motor_storage": motor_storage.duplicate(true),
-		"backpack": backpack.duplicate(true),
+		"backpack": backpack.duplicate(true), "hot_bike": hot_bike, "helmet": helmet,
 		"story_done": story_done, "ratings": ratings.duplicate(), "pets": pets.duplicate(true),
 		"regulars": regulars.duplicate(true),
 		"upgrades": upgrades.duplicate(),
@@ -264,6 +270,8 @@ func from_dict(d: Dictionary) -> void:
 	backpack.clear()
 	for item: Dictionary in d.get("backpack", []):
 		backpack.append(item.duplicate(true))
+	hot_bike = bool(d.get("hot_bike", false))
+	helmet = str(d.get("helmet", "head"))
 	reckless_count = int(d.get("reckless_count", 0))
 	tickets = int(d.get("tickets", 0))
 	player_name = str(d.get("player_name", ""))
@@ -293,5 +301,10 @@ func from_dict(d: Dictionary) -> void:
 	add_rating(ratings.pop_back())   # recompute the average
 	# A loaded game always starts in the morning at home.
 	time_hours = Economy.DAY_START_HOUR
+	# food from older saves had no date: count it as bought now
+	for list: Array[Dictionary] in [backpack, motor_storage]:
+		for item in list:
+			if item.has("hunger") and not item.has("bought_at"):
+				WorldRules.stamp(item)
 	wake_up_needs()
 	reset_today()
