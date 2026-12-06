@@ -235,7 +235,7 @@ func _open_lot_menu() -> void:
 			Economy.format_peso(Homes.DRIVER_INCOME_MIN), Economy.format_peso(Homes.DRIVER_INCOME_MAX)]))
 	else:
 		rows.append(_row("Hire a second driver (needs extra parking)", "buy_driver", Homes.DRIVER_PRICE, bool(home["parking"])))
-	game.hud.home_menu.open_menu("Your lot", "Wallet: " + Economy.format_peso(GameState.money), rows)
+	game.hud.home_menu.open_menu("Your lot", "Your land and house.", rows)
 
 
 func open_store() -> void:
@@ -246,7 +246,7 @@ func open_store() -> void:
 		rows.append(_row("Buy a lot first: look for the LOT sign beside your house."))
 	for f: Dictionary in Homes.FURNITURE:
 		rows.append(_row(str(f["name"]), "order:" + str(f["id"]), int(f["price"]), has_lot))
-	game.hud.home_menu.open_menu("Furniture", "Delivered to your lot tomorrow morning.   Wallet: " + Economy.format_peso(GameState.money), rows)
+	game.hud.home_menu.open_menu("Furniture", "Delivered to your lot tomorrow morning.", rows)
 
 
 func _repair_cost() -> int:
@@ -263,6 +263,8 @@ func _pay(price: int) -> bool:
 
 
 func _on_chosen(action: String) -> void:
+	if action.begins_with("hplace:") or action.begins_with("hbuy:"):
+		return   # the house edit mode's menu (HouseEditor)
 	var home: Dictionary = GameState.home
 	var parts := action.split(":")
 	var arg := parts[1] if parts.size() > 1 else ""

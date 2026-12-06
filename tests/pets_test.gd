@@ -42,6 +42,7 @@ func _stray(kind: String, ahead: float, coat: int = 3) -> Animal:
 	a.setup(kind, p, p, coat)
 	a.settle(p, p + front * 10.0, atan2(front.x, front.z))
 	a._mood_left = 100.0
+	a.friendly = false
 	game.animals.animals.append(a)
 	return a
 
@@ -105,6 +106,15 @@ func _run() -> void:
 	Input.action_release("move_forward")
 	_check(shy.mood == Animal.Mood.FLEE, "stray runs when you walk up to it")
 
+	# --- a friendly stray comes to you ---
+	_stand()
+	_clear_strays()
+	var buddy := _stray("dog", 5.0)
+	buddy.friendly = true
+	await _wait(3.5)
+	var gap := buddy.global_position.distance_to(player.global_position)
+	_check(gap < 1.4 and buddy.mood != Animal.Mood.FLEE, "friendly stray comes over")
+
 	# --- lift, pet, adopt a dog ---
 	await _wait(0.5)
 	_stand()
@@ -122,7 +132,13 @@ func _run() -> void:
 	game._interact()
 	_check(dog.trust == Animal.Trust.PETTED and dog.held == "", "petted on the ground")
 	await _wait(2.0)
+	_check(game.hud._prompt_label.text.contains("[1]  Adopt") and game.hud._prompt_label.text.contains("[2]  Carry"), "options after petting")
 	game._interact()
+	_check(care.held == null and care.petting() == dog, "E pets again, it doesn't pick up")
+	await _wait(3.0)
+	_check(care.option_feed() and dog.trust == Animal.Trust.PETTED, "feed again from the options")
+	await _wait(1.2)
+	care.option_carry()
 	_check(care.held == dog and player.carrying, "lifted the stray")
 	await _wait(2.2)
 	care.caress()
@@ -148,9 +164,10 @@ func _run() -> void:
 	await _wait(1.1)
 	game._interact()
 	await _wait(2.0)
-	game._interact()
-	_check(care.held == kitty, "cat is carried after feeding and petting")
-	care.adopt()
+	care.option_adopt()
+	_check(kitty.pet and care.held == null and game.animals.pets.has(kitty), "adopted without carrying")
+	care.option_carry()
+	_check(care.held == kitty, "then carried")
 	game.cam._pitch = -0.45
 	await _wait(0.5)
 	await _shot("pets_3_hold_cat_fp")

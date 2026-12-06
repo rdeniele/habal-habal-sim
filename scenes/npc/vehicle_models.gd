@@ -50,6 +50,10 @@ static func random_vehicle(rng: RandomNumberGenerator) -> Dictionary:
 	mi.mesh = c["mesh"]
 	mi.visibility_range_end = 260.0
 	mi.visibility_range_end_margin = 10.0
+	if c.has("bare_mesh"):
+		mi.set_meta("full_mesh", c["mesh"])
+		mi.set_meta("bare_mesh", c["bare_mesh"])
+		mi.set_meta("rider_look", c["rider_look"])
 	for seat: Dictionary in c["seats"]:
 		var passenger := MeshInstance3D.new()
 		passenger.mesh = seat["mesh"]
@@ -80,10 +84,18 @@ static func _build_cached(kind: String, rng: RandomNumberGenerator) -> Dictionar
 		accent2 = Color("#f1faee")
 	_paint_part(part, {"Paint": paint, "Accent": accent, "Accent2": accent2})
 	var riders: Array = []
+	var rider_look := {}
+	var bare: Mesh
 	var seats: Array[Dictionary] = []
 	if kind in ["motorbike", "tricycle"]:
 		var saddle := Vector3(-0.45 if kind == "tricycle" else 0.0, 0.845, 0.14)
-		riders = _seated_person(n, rng, saddle, true)
+		# the same vehicle with nobody on it, for when the rider gets off
+		bare = part.mesh.duplicate()
+		for i in bare.get_surface_count():
+			var override := part.get_surface_override_material(i)
+			if override != null:
+				(bare as ArrayMesh).surface_set_material(i, override)
+		riders = _seated_person(n, rng, saddle, true, rider_look)
 	elif kind == "jeepney":
 		# Two passengers per longitudinal bench. Each spot lines up with an open window.
 		for side: float in [-1.0, 1.0]:
@@ -98,7 +110,11 @@ static func _build_cached(kind: String, rng: RandomNumberGenerator) -> Dictionar
 		mesh = _with_surfaces(mesh, riders)
 	n.free()
 	var spec: Array = SPECS[model]
-	return {"mesh": mesh, "size": spec[0], "speed": spec[1], "kind": spec[2], "seats": seats}
+	var built := {"mesh": mesh, "size": spec[0], "speed": spec[1], "kind": spec[2], "seats": seats}
+	if bare != null:
+		built["bare_mesh"] = bare
+		built["rider_look"] = rider_look
+	return built
 
 
 ## Give the model's named materials their colors for this variant; make the lights glow.
@@ -162,11 +178,12 @@ static func _passenger_mesh(variant: int) -> Mesh:
 
 
 ## The seat is the cushion surface, in the vehicle's local space.
-static func _seated_person(n: Node3D, rng: RandomNumberGenerator, seat: Vector3, driver: bool) -> Array:
+static func _seated_person(n: Node3D, rng: RandomNumberGenerator, seat: Vector3, driver: bool, out_look: Dictionary = {}) -> Array:
 	var m := CharacterModel.new()
 	var look := CharacterModel.random_look(rng, rng.randf() < 0.5, "" if driver else "pedestrian")
 	if driver:
 		look["helmet"] = Color(CAR_COLORS[rng.randi() % CAR_COLORS.size()])
+	out_look.merge(look, true)
 	m.build_look(look)
 	n.add_child(m)
 	var thigh_padding := 0.08 * m.scale.y

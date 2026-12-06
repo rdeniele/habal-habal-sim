@@ -484,7 +484,7 @@ func _spawn_nanay() -> void:
 		"body": "female", "skin": Color("#b97d4f"), "hair": "bun", "hair_color": Color("#6b6b6b"),
 		"top": "dress", "top_color": Color("#e07a9b"), "bottom": "skirt", "bottom_color": Color("#e07a9b"),
 		"height": 0.97, "helmet": Color(0, 0, 0, 0),
-		"model": "res://assets/characters/npc/nanay.glb"})   # tools/blender/make_sheet_people.py
+		"model": "res://assets/characters/npc/nanay_v2.glb"})   # tools/blender/make_nanay_lowpoly.py
 	_nanay.add_name_tag("Nanay")
 	# Nanay stands a couple of steps away; you face her and the camera looks from the side
 	# so both of you are in view.

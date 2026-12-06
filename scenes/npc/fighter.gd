@@ -27,11 +27,15 @@ var opponent: Fighter = null   # fighting another NPC instead of you
 var display_name := "Stranger"
 
 var _bubble: Label3D
+var _hp_bar: Node3D
+var _hp_fill: Sprite3D
 var _bubble_time := 0.0
 var _phase := 0.0
 var _attack_timer := 1.0
 var _windup := 0.0
 var _punch_t := -1.0
+var _punch_right := true    # which hand this punch uses
+var _hook := false          # a swinging hook instead of a straight punch
 var _block := 0.0
 var _flinch := 0.0
 var _mood_time := 0.0
@@ -61,6 +65,38 @@ func build(look: Dictionary, existing: CharacterModel = null) -> void:
 	_bubble.no_depth_test = true
 	_bubble.visible = false
 	add_child(_bubble)
+	_build_hp_bar()
+
+
+## A small health bar floating over their head, shown once there is a fight.
+func _build_hp_bar() -> void:
+	_hp_bar = Node3D.new()
+	_hp_bar.name = "HealthBar"
+	_hp_bar.position.y = 2.08
+	_hp_bar.visible = false
+	add_child(_hp_bar)
+	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	var white := ImageTexture.create_from_image(img)
+	for part: Array in [[Color(0.08, 0.08, 0.1, 0.85), Vector2(74, 11), 0], [Color("#ff4d5e"), Vector2(70, 7), 1]]:
+		var s := Sprite3D.new()
+		s.texture = white
+		s.region_enabled = true
+		s.region_rect = Rect2(Vector2.ZERO, part[1])
+		s.modulate = part[0]
+		s.pixel_size = 0.009
+		s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		s.no_depth_test = true
+		s.render_priority = part[2]
+		_hp_bar.add_child(s)
+		_hp_fill = s
+
+
+func _update_hp_bar() -> void:
+	_hp_bar.visible = mood != Mood.DOWN and (mood == Mood.HOSTILE or hp < 100.0)
+	var width := maxf(1.0, 70.0 * clampf(hp / 100.0, 0.0, 1.0))
+	_hp_fill.region_rect = Rect2(0, 0, width, 7)
+	_hp_fill.offset.x = (width - 70.0) * 0.5   # it drains from the right
 
 
 func say(text: String, seconds: float = 3.0) -> void:
@@ -110,6 +146,7 @@ func _physics_process(delta: float) -> void:
 		_bubble.visible = _bubble_time > 0.0
 	_block = maxf(0.0, _block - delta)
 	_flinch = maxf(0.0, _flinch - delta)
+	_update_hp_bar()
 	var target := _target_position() if mood == Mood.HOSTILE else combat.player_position()
 	var to := target - global_position
 	to.y = 0.0
@@ -135,7 +172,9 @@ func _physics_process(delta: float) -> void:
 			elif _move(home_vehicle.global_position, WALK + 0.8, 1.4, delta):
 				home_vehicle.stopped_for_rage = false
 				combat.remove_fighter(self)
-	model.rotation.x = model.rotation.x if mood == Mood.DOWN else _flinch * 0.8
+	model.rotation.x = model.rotation.x if mood == Mood.DOWN else _flinch * 0.35
+	if _flinch > 0.0 and (mood == Mood.HOSTILE or mood == Mood.FLEEING):
+		model.pose_flinch(_flinch / 0.3)
 
 
 func _hostile(delta: float, target: Vector3, dist: float) -> void:
@@ -154,17 +193,18 @@ func _hostile(delta: float, target: Vector3, dist: float) -> void:
 		return
 	if not vs_npc and not combat.player_on_foot():
 		# You're on the motor: they chase and shout but can't fight you
-		_move(target, WALK + 0.6, 1.8, delta)
-		model.pose_guard()
+		if _move(target, WALK + 0.6, 1.8, delta):
+			model.pose_guard()
 		return
+	var running := false
 	if dist > 1.35:
-		_move(target, RUN * 0.75, 1.2, delta)
+		running = not _move(target, RUN * 0.75, 1.2, delta)
 	else:
 		_face(target)
 	# attack: wind-up (telegraph) -> punch
 	if _windup > 0.0:
 		_windup -= delta
-		model.pose_windup(true)
+		model.pose_windup(_punch_right, _hook)
 		if _windup <= 0.0:
 			_punch_t = 0.0
 			if dist < PUNCH_RANGE:
@@ -174,17 +214,23 @@ func _hostile(delta: float, target: Vector3, dist: float) -> void:
 					combat.damage_player(DAMAGE, self)
 	elif _punch_t >= 0.0:
 		_punch_t += delta / 0.3
-		model.pose_punch(true, _punch_t)
+		model.pose_punch(_punch_right, _punch_t, _hook)
 		if _punch_t >= 1.0:
 			_punch_t = -1.0
 	else:
+		# while still closing in, keep the running pose (a guard here would make them slide)
 		if _block > 0.0:
 			model.pose_block()
-		else:
+		elif not running:
 			model.pose_guard()
 		_attack_timer -= delta
 		if _attack_timer <= 0.0 and dist < 2.2:
 			_windup = 0.42
+			var pick := _rng.randi() % 3             # jab, cross or hook
+			_punch_right = pick != 0
+			_hook = pick == 2
+			if _hook:
+				_punch_right = _rng.randf() < 0.5
 			_attack_timer = _rng.randf_range(0.9, 1.7)
 
 

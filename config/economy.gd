@@ -91,12 +91,12 @@ const BAIL_PER_STAR: int = 5000
 # --- Food & drinks (sari-sari stores) -------------------------------------
 ## hunger / thirst / energy = how much each meter goes up (meters are 0-100).
 const FOOD_ITEMS: Array = [
-	{"name": "Mineral water", "price": 20, "hunger": 0, "thirst": 45, "energy": 0},
-	{"name": "Softdrinks", "price": 25, "hunger": 0, "thirst": 30, "energy": 5},
-	{"name": "3-in-1 coffee", "price": 15, "hunger": 0, "thirst": 5, "energy": 25},
-	{"name": "Pandesal (5 pcs)", "price": 15, "hunger": 15, "thirst": -5, "energy": 0},
-	{"name": "Piaya", "price": 20, "hunger": 20, "thirst": -5, "energy": 5},
-	{"name": "Rice + ulam (meal)", "price": 80, "hunger": 60, "thirst": 0, "energy": 10},
+	{"id": "water", "info": "Cold and clean. Best for the Bacolod heat.", "name": "Mineral water", "price": 20, "hunger": 0, "thirst": 45, "energy": 0},
+	{"id": "softdrinks", "info": "Sweet and fizzy.", "name": "Softdrinks", "price": 25, "hunger": 0, "thirst": 30, "energy": 5},
+	{"id": "coffee", "info": "Keeps you awake on the road.", "name": "3-in-1 coffee", "price": 15, "hunger": 0, "thirst": 5, "energy": 25},
+	{"id": "pandesal", "info": "Warm bread rolls, good for a quick bite.", "name": "Pandesal (5 pcs)", "price": 15, "hunger": 15, "thirst": -5, "energy": 0},
+	{"id": "piaya", "info": "Bacolod's flat bread filled with muscovado.", "name": "Piaya", "price": 20, "hunger": 20, "thirst": -5, "energy": 5},
+	{"id": "rice_meal", "info": "A full meal. Fills you up.", "name": "Rice + ulam (meal)", "price": 80, "hunger": 60, "thirst": 0, "energy": 10},
 ]
 
 # --- Body needs (per in-game hour) -----------------------------------------

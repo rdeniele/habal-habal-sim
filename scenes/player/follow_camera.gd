@@ -163,6 +163,32 @@ func _physics_process(delta: float) -> void:
 
 # --- First person ------------------------------------------------------------------
 
+var pet: Animal                # set while petting in first person: lean in and look at it
+var _pet_k := 0.0
+var _pet_eye := Vector3.ZERO
+var _pet_look := Vector3.ZERO
+
+
+## Dogs are looked down at; cats get a close-up of the face.
+func _look_at_pet(delta: float) -> void:
+	var on := pet != null and is_instance_valid(pet)
+	_pet_k = move_toward(_pet_k, 1.0 if on else 0.0, delta * 2.5)
+	if on:
+		_pet_look = pet.head_point()
+		var toward_me := global_position - _pet_look
+		toward_me.y = 0.0
+		toward_me = toward_me.normalized()
+		var cat := pet.kind == "cat"
+		_pet_eye = _pet_look + toward_me * (0.36 if cat else 0.42) + Vector3.UP * (0.16 if cat else 0.55)
+	if _pet_k <= 0.0:
+		return
+	var k := smoothstep(0.0, 1.0, _pet_k)
+	global_position = global_position.lerp(_pet_eye, k)
+	var to := _pet_look - _pet_eye
+	rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), k)
+	_pitch_pivot.rotation.x = lerpf(_pitch_pivot.rotation.x, atan2(to.y, Vector2(to.x, to.z).length()), k)
+
+
 func _first_person(delta: float) -> void:
 	_arm.spring_length = 0.0
 	camera.near = 0.04
@@ -183,6 +209,7 @@ func _first_person(delta: float) -> void:
 		global_position = target.global_position + Vector3.UP * (1.62 - _crouch_drop(delta))
 		rotation = Vector3(0, _yaw, 0)
 		_pitch_pivot.rotation = Vector3(clampf(_pitch, -1.2, 1.0), 0, 0)
+		_look_at_pet(delta)
 
 
 ## Glance down and zoom in on the phone in the holder, then back up.

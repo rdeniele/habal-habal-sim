@@ -42,6 +42,7 @@ var _combo := 0
 var _combo_window := 0.0
 var _punch_t := -1.0
 var _punch_right := true
+var _combo_step := 0        # which punch of the combo: 0 jab (left), 1 cross (right), 2 hook (left)
 var _hit_pending := false
 var _dodge := 0.0
 var _flinch := 0.0
@@ -113,7 +114,8 @@ func player_punch() -> void:
 	_combo = mini(_combo + 1, 3) if _combo_window > 0.0 else 1
 	_combo_window = 0.75
 	_punch_t = 0.0
-	_punch_right = not _punch_right
+	_combo_step = (_combo_step + 1) % 3 if _combo > 1 else 0
+	_punch_right = _combo_step == 1
 	_hit_pending = true
 	_stance = STANCE_TIME
 
@@ -157,12 +159,6 @@ func _physics_process(delta: float) -> void:
 		if _stance > 0.0:
 			_pose_player(delta)
 
-	# Health bars
-	if focus != null and is_instance_valid(focus) and (focus.is_hostile() or _focus_time > 0.0):
-		hud.show_fight(player.health / Player.MAX_HEALTH, focus.hp / 100.0)
-	else:
-		hud.hide_fight()
-
 	player.in_combat = is_in_combat()   # no health regen mid-fight
 
 
@@ -180,14 +176,19 @@ func _update_punch(delta: float) -> void:
 ## For the first-person fists: {"punch_t": 0..1 or -1, "right": bool, "blocking": bool}.
 func player_pose() -> Dictionary:
 	return {"punch_t": _punch_t, "right": _punch_right,
+		"hook": _combo_step == 2,
 		"blocking": Input.is_action_pressed("block") and _punch_t < 0.0 and player_on_foot() and not hud.is_menu_open()}
 
 
 func _pose_player(delta: float) -> void:
 	var pm := player.get_model()
 	var blocking := Input.is_action_pressed("block") and _punch_t < 0.0
-	if _punch_t >= 0.0:
-		pm.pose_punch(_punch_right, _punch_t)
+	# on the move, keep the walk / run pose from the player so the feet don't slide
+	var moving := Vector2(player.velocity.x, player.velocity.z).length() > 1.2
+	if moving and _punch_t < 0.0 and not blocking:
+		pass
+	elif _punch_t >= 0.0:
+		pm.pose_punch(_punch_right, _punch_t, _combo_step == 2)
 	elif blocking:
 		pm.pose_block()
 	else:
@@ -357,9 +358,18 @@ func start_street_fight(p1: Pedestrian, p2: Pedestrian) -> void:
 	f2.say(["Gusto mo away?! (You want a fight?!)", "Halika! (Come on!)"][_rng.randi() % 2], 3.0)
 
 
+## Who gets out: the very person you saw riding, who then leaves the seat empty.
+func _driver_look(v: TrafficVehicle) -> Dictionary:
+	var look := v.rider_look()
+	if look.is_empty():
+		return CharacterModel.random_look(_rng, _rng.randf() < 0.2, "worker")
+	v.set_rider(false)
+	return look
+
+
 func _driver_out(v: TrafficVehicle) -> Fighter:
 	v.stopped_for_rage = true
-	var f := _spawn_fighter(CharacterModel.random_look(_rng, _rng.randf() < 0.2, "worker"))
+	var f := _spawn_fighter(_driver_look(v))
 	var side := Vector3(-v.forward().z, 0, v.forward().x)
 	f.global_position = v.global_position - side * 1.6
 	f.home_vehicle = v
@@ -377,7 +387,7 @@ func start_road_rage(v: TrafficVehicle, force: bool = false) -> void:
 	_rage_cooldown = 20.0
 	v.stopped_for_rage = true
 	v.honk()
-	var f := _spawn_fighter(CharacterModel.random_look(_rng, _rng.randf() < 0.2, "worker"))
+	var f := _spawn_fighter(_driver_look(v))
 	var side := Vector3(-v.forward().z, 0, v.forward().x)
 	f.global_position = v.global_position - side * 1.6
 	f.home_vehicle = v
@@ -424,7 +434,12 @@ func remove_fighter(f: Fighter) -> void:
 	if f == focus:
 		focus = null
 	if is_instance_valid(f.home_vehicle):
-		f.home_vehicle.stopped_for_rage = false
+		var v := f.home_vehicle
+		if f.mood == Fighter.Mood.FLEEING and not v.rider_look().is_empty():
+			v.abandoned = true      # they ran off: the motor stays parked until you leave
+		else:
+			v.set_rider(true)
+		v.stopped_for_rage = false
 	f.queue_free()
 
 

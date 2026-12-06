@@ -78,7 +78,6 @@ func show_summary(data: Dictionary) -> void:
 	_row("Traffic fines", "-" + Economy.format_peso(int(data.get("fines", 0))), BAD)
 	_row("Clinic & repairs", "-" + Economy.format_peso(int(data["clinic"]) + int(data["repairs"])), BAD)
 	_row("NET TODAY", Economy.format_peso(net), GOOD if net >= 0 else BAD, 22)
-	_row("Wallet", Economy.format_peso(int(data["money"])), INK)
 	if int(data["debt"]) > 0:
 		_row("Unpaid rent (debt)", Economy.format_peso(int(data["debt"])), BAD)
 	_row("Rating", "★ %.2f" % float(data["rating"]), Color("#e0a800"))

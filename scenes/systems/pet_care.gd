@@ -1,14 +1,16 @@
 class_name PetCare
 extends Node
 ## Hands-on with dogs and cats.
-##   E  feed a stray, pet it on the ground, then lift it; pet again while carrying
-##   1  adopt (it's yours: it waits outside home)     2  put it down (a pet goes home)
+##   E  feed a stray, then pet it. After that you choose:
+##   E  pet again     1  adopt (right there, no need to carry)     2  carry     3  feed
+##   While carrying:  E  pet     1  adopt     2  put it down (a pet goes home)
 ##   F  by your motor with your cat in your arms: it rides in the front, where the food goes,
 ##      and now and then climbs onto your lap. Dogs don't ride.
 ## Picking up a stray can get you bitten (Economy.BITE_CHANCE).
 
 const REACH := 1.6
 const STROKE_SECONDS := 1.8
+const GROUND_SECONDS := 2.8   # petting on the ground takes a moment longer
 ## spots on the motor (in its leaning frame): in the food basket on the footboard, and your lap
 const BOARD := Vector3(0.0, 0.6, -0.13)
 const LAP := Vector3(0.0, 0.92, -0.14)
@@ -72,14 +74,16 @@ func prompt() -> String:
 	if animal == null:
 		return ""
 	if animal.pet:
-		return "[E]  Lift your %s" % animal.kind
+		return "[E]  Haplos (Pet your %s)     [2]  Carry     [3]  Feed" % animal.kind
 	match animal.trust:
 		Animal.Trust.UNFED:
 			return "[E]  Feed the stray %s" % animal.kind
 		Animal.Trust.FED:
 			return "The %s is eating..." % animal.kind if animal._eating > 0.0 else "[E]  Pet the stray %s" % animal.kind
 		_:
-			return "[E]  Carry the stray %s  (it might bite)" % animal.kind if animal.can_carry() else "Petting the %s..." % animal.kind
+			if not animal.can_carry():
+				return "Petting the %s..." % animal.kind
+			return "[1]  Adopt     [2]  Carry  (it might bite)     [E]  Haplos (Pet)     [3]  Feed"
 
 
 ## E. Returns true when it was about an animal.
@@ -95,28 +99,89 @@ func try_interact() -> bool:
 	var animal := nearest()
 	if animal == null or game.combat.is_in_combat():
 		return false
-	if animal.can_carry():
-		lift(animal)
-	elif animal.trust == Animal.Trust.UNFED:
+	if animal.trust == Animal.Trust.UNFED and not animal.pet:
 		animal.feed()
-	elif animal.pet_on_ground():
+	elif _stroke_left <= 0.0 and animal.pet_on_ground():
 		_ground_pet = animal
-		_stroke_left = STROKE_SECONDS
-		var offset: Vector3 = animal.global_position - game.player.global_position
-		game.player.face_yaw(atan2(-offset.x, -offset.z))
+		_stroke_left = GROUND_SECONDS
+		_set_up_petting(animal)
 	return true
 
 
-func lift(animal: Animal) -> void:
+## Turn to it and bring it within reach: side-on beside your knee (third person), or looking
+## up at you (first person).
+func _set_up_petting(animal: Animal) -> void:
+	var offset: Vector3 = animal.global_position - game.player.global_position
+	var yaw := atan2(-offset.x, -offset.z)
+	game.player.face_yaw(yaw)
+	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
+	var first: bool = game.cam.is_first_person()
+	var spot: Vector3 = game.player.global_position + forward * (0.75 if first else 0.55)
+	spot.y = animal.global_position.y
+	animal.pose_for_petting(spot, yaw + (PI if first else PI * 0.5))
+
+
+## The animal being petted on the ground right now, or null.
+func petting() -> Animal:
+	return _ground_pet if is_instance_valid(_ground_pet) and _stroke_left > 0.0 else null
+
+
+## [3]: another snack for the friend beside you.
+func option_feed() -> bool:
+	var animal := nearest()
+	if held != null or animal == null or (animal.trust == Animal.Trust.UNFED and not animal.pet):
+		return false
+	_ground_pet = null
+	_stroke_left = 0.0
+	animal.feed()
+	return true
+
+
+## The animal next to you that you've made friends with (so you can adopt or carry it).
+func _friend() -> Animal:
+	var animal := nearest()
+	if animal == null or game.combat.is_in_combat() or not animal.can_carry():
+		return null
+	return animal
+
+
+## [2]: put down the one in your arms, or pick up the friend beside you.
+func option_carry() -> bool:
+	if held != null:
+		put_down()
+		return true
+	var animal := _friend()
+	if animal == null:
+		return false
+	lift(animal)
+	return true
+
+
+## [1]: adopt the one in your arms, or the friend beside you (who then comes into your arms).
+func option_adopt() -> bool:
+	if held != null:
+		adopt()
+		return true
+	var animal := _friend()
+	if animal == null or animal.pet:
+		return false
+	animals.make_pet(animal)
+	_register(animal)
+	return true
+
+
+func lift(animal: Animal, trusting: bool = false) -> void:
 	if not animal.can_carry() or held != null:
 		return
-	if not animal.pet and _rng.randf() < bite_chance:
+	if not trusting and not animal.pet and _rng.randf() < bite_chance:
 		animal.scare(game.player.global_position)
 		game.on_bitten(animal.kind)
 		return
 	if animal == cat:
 		cat = null
 	animals.animals.erase(animal)
+	_ground_pet = null
+	_stroke_left = 0.0
 	held = animal
 	game.player.carrying = true
 	_carry()
@@ -138,11 +203,15 @@ func stroking() -> float:
 func adopt() -> void:
 	if held == null or held.pet:
 		return
-	held.pet = true
-	GameState.pets.append({"kind": held.kind, "seed": held.look_seed})
-	held.caress()
-	var more := "\nStand by your motor and press F to ride with it." if held.kind == "cat" else "\nDogs can't ride: press 2 and it waits at home."
-	game.hud.show_toast("Imo na ina! (Your %s now)%s" % [held.kind, more], 4.0)
+	_register(held)
+
+
+func _register(animal: Animal) -> void:
+	animal.pet = true
+	GameState.pets.append({"kind": animal.kind, "seed": animal.look_seed})
+	animal.caress()
+	var more := "\nCarry it to your motor and press F to ride together." if animal.kind == "cat" else "\nDogs can't ride: when you leave, it goes home."
+	game.hud.show_toast("Imo na ina! (Your %s now)%s" % [animal.kind, more], 4.0)
 
 
 func put_down() -> void:
@@ -256,6 +325,8 @@ func _physics_process(delta: float) -> void:
 		if _stroke_left <= 0.0 or held != null:
 			_ground_pet = null
 	player.petting_ground = is_instance_valid(_ground_pet)
+	player.petting_low = player.petting_ground and _ground_pet.kind == "cat"
+	player.carrying_dog = held != null and held.kind == "dog"
 	player.stroke = sin(_stroke_left * 7.0) * 0.25 if _stroke_left > 0.0 else 0.0
 	if held != null:
 		_carry()
@@ -308,10 +379,15 @@ func _seat_cat() -> void:
 func _carry() -> void:
 	var player: Player = game.player
 	var dog := held.kind == "dog"
+	# cats are hugged upright against your chest, dogs lie across your arms
 	if game.cam.is_first_person():
 		var low := Vector3(0.0, -0.78 if dog else -0.52, -0.95 if dog else -0.7)
 		held.hold_in(game.cam.camera, Transform3D(Basis(Vector3.UP, PI * 0.5), low), "arms")
 	else:
 		var turn := Basis(Vector3.UP, player.get_facing_yaw())
-		var up := (0.99 if dog else 1.1) - (0.45 if player.crouching else 0.0)
-		held.hold_in(player, Transform3D(turn * Basis(Vector3.UP, PI * 0.5), turn * Vector3(0, up, -0.34)), "arms")
+		var down := 0.45 if player.crouching else 0.0
+		if dog:
+			# legs hanging, head up by your shoulder
+			held.hold_in(player, Transform3D(turn * Basis(Vector3.UP, PI * 0.5), turn * Vector3(0, 0.68 - down, -0.31)), "hug")
+		else:
+			held.hold_in(player, Transform3D(turn * Basis(Vector3.RIGHT, 1.2), turn * Vector3(0, 1.04 - down, -0.43)), "hug")

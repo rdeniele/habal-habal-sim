@@ -55,8 +55,14 @@ func _ready() -> void:
 
 	GameState.motor_storage.clear()
 	GameState.upgrades.erase("box")
+	GameState.backpack.clear()
 	for i in 6:
-		game._on_food_chosen(Economy.FOOD_ITEMS[0])
+		GameState.backpack.append(Economy.FOOD_ITEMS[0].duplicate(true))
+	game.hud.food_menu.open_inventory(true)
+	for i in 6:
+		game.hud.food_menu.move_selected()
+	_check(GameState.backpack.size() == 2, "what doesn't fit stays in the backpack")
+	game.hud.food_menu.close_menu()
 	_check(GameState.motor_storage.size() == 4, "stock box holds only 4")
 
 	game.motor_security.archive_current()

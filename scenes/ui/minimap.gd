@@ -29,6 +29,8 @@ const ICONS := {
 	"repair_shop": ["R", Color("#efa83d")],
 	"clinic": ["+", Color("#f8f9fa")],
 	"driving_school": ["S", Color("#7bc96f")],
+	"sari_sari": ["T", Color("#f4a261")],      # tindahan
+	"karinderya": ["K", Color("#e76f51")],
 }
 ## Short names for the big places (shown on the maps).
 const LANDMARK_SHORT := {

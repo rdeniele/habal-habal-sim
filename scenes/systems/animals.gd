@@ -4,6 +4,7 @@ extends Node3D
 ## 120 m) and makes them get out of the way of your motor.
 
 const SPAWN_MIN := 15.0
+const COME_FROM := 9.0        # meters: friendly strays notice you and come over
 const SPAWN_MAX := 90.0
 const DESPAWN := 120.0
 const SCARE_RIDING := 8.0      # meters: a moving motor this close sends them running
@@ -65,6 +66,10 @@ func _physics_process(delta: float) -> void:
 		var walk := Vector2(player.velocity.x, player.velocity.z).length()
 		for animal in animals:
 			var d := animal.global_position.distance_to(center)
+			if animal.friendly:
+				if d < COME_FROM and walk < 5.0:
+					animal.come_to(center)
+				continue
 			if d < SPOOK_ON_FOOT and walk > SNEAK_SPEED:
 				animal.scare(center)
 			elif d < SPOOK_ON_FOOT and player.crouching:
@@ -73,6 +78,11 @@ func _physics_process(delta: float) -> void:
 	if _tick > 0.0:
 		return
 	_tick = 0.5
+	# a pet you adopted out on the street and then left behind finds its own way home
+	for animal in pets:
+		var far := animal.global_position.distance_to(center) > DESPAWN
+		if far and animal.held == "" and animal.global_position.distance_to(home_spot(pets.find(animal))) > 1.0:
+			send_home(animal)
 	for animal in animals.duplicate():
 		if not is_instance_valid(animal):
 			animals.erase(animal)
@@ -94,6 +104,13 @@ func home_spot(n: int) -> Vector3:
 	var spot := door - side * (2.0 + (n % 6) * 0.9) + front * (0.5 + int(n / 6.0) % 3 * 0.8)
 	spot.y = 0.0
 	return spot
+
+
+## Yours now, wherever it is.
+func make_pet(animal: Animal) -> void:
+	animals.erase(animal)
+	if not pets.has(animal):
+		pets.append(animal)
 
 
 ## An adopted one goes (back) to wait outside home.

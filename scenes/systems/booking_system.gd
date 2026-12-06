@@ -717,8 +717,14 @@ func on_crash(lethal: bool = false) -> void:
 	_passenger = null
 	GameState.add_rating(1)
 	GameState.today["cancelled"] = int(GameState.today["cancelled"]) + 1
-	hud.show_toast("Your passenger died in the crash.\nNo fare · ★☆☆☆☆" if lethal \
-		else "Passenger cancelled the trip!\nNo fare · ★☆☆☆☆", 3.5)
+	# you pay for their treatment and lose time helping them
+	var fee := Tuning.CRASH_PASSENGER_FEE
+	GameState.add_money(-fee)
+	GameState.today["clinic"] = int(GameState.today["clinic"]) + fee
+	GameState.time_hours += Tuning.CRASH_PASSENGER_HOURS
+	var cost := "Bayad sa bulong: -%s · nadula ang %d ka minutos" % [Economy.format_peso(fee), int(Tuning.CRASH_PASSENGER_HOURS * 60.0)]
+	hud.show_toast(("Your passenger died in the crash." if lethal else "Passenger cancelled the trip!")
+		+ "\nNo fare · ★☆☆☆☆\n" + cost, 4.5)
 	_play(Sfx.error())
 	_back_to_searching()
 

@@ -44,8 +44,8 @@ func _run() -> void:
 	game.world.set_night_glow(0.0)
 	await _shot("night_e_no_wall_glow")
 	game.world.set_night_glow(1.0)
-	var mw: ShaderMaterial = game.world.get("_mat_wall")
-	print("wall material: window glow %.2f" % float(mw.get_shader_parameter("glow")))
+	var mg: ShaderMaterial = game.world.get("_mat_glass")
+	print("window glass: glow %.2f" % float(mg.get_shader_parameter("glow")))
 	get_tree().quit()
 
 

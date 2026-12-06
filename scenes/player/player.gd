@@ -11,7 +11,6 @@ const CROUCH_SPEED := 1.2
 const ACCEL := 14.0
 const GRAVITY := 22.0
 const TURN_SPEED := 12.0
-const KNOCKDOWN_TIME := 2.4
 const MAX_HEALTH := 100.0
 
 ## Collision layers (bit values): 1 = world, 2 = player, 4 = motorcycles
@@ -23,6 +22,8 @@ const JACKET_COLOR := Color("#14a39a")
 const PANTS_COLOR := Color("#2d3047")
 const HELMET_COLOR := Color("#14a39a")
 
+signal got_up          # back on your feet after being knocked down
+
 var state: State = State.ON_FOOT
 var camera: FollowCamera
 var health: float = MAX_HEALTH
@@ -32,6 +33,8 @@ var in_combat := false             # no health regen while fighting
 var crouching := false
 var carrying := false               # a dog or cat is in your arms
 var petting_ground := false
+var petting_low := false          # a cat: bend further down
+var carrying_dog := false
 var stroke := 0.0                   # petting hand movement
 var phone_out := false              # looking at your phone while on foot
 var _phone_prop: Node3D
@@ -40,6 +43,10 @@ var _yaw_pivot: Node3D
 var _model: CharacterModel
 var _anim_phase := 0.0
 var _knock_time := 0.0
+var _jump_crouch := 0.0     # > 0: dipping just before takeoff
+var _airborne := false      # in the air from a jump or a fall
+var _air_time := 0.0
+var _land := 0.0            # > 0: squashing after landing
 
 
 func _ready() -> void:
@@ -98,16 +105,28 @@ func _process_walk(delta: float) -> void:
 	crouching = input_enabled and not in_combat and (Input.is_action_pressed("crouch") or petting_ground)
 	var running := Input.is_action_pressed("run")
 	var top := CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)
+	if _land > 0.0:
+		top *= Tuning.JUMP_LAND_SLOW
+	if input_enabled and Input.is_action_just_pressed("jump") and can_jump():
+		_jump_crouch = Tuning.JUMP_CROUCH_TIME
 	var target_speed := top * minf(1.0, input.length())
 
 	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(dir.normalized() * target_speed, ACCEL * delta)
 	velocity.x = flat.x
 	velocity.z = flat.z
 	_apply_gravity(delta)
+	if _jump_crouch > 0.0:
+		_jump_crouch -= delta
+		if _jump_crouch <= 0.0:
+			velocity.y = Tuning.JUMP_SPEED
+			_airborne = true
+			_air_time = 0.0
+			_land = 0.0
 	move_and_slide()
+	_update_air(delta)
 
 	# Turn the body to face where we're walking (or your opponent in a fight).
-	if in_combat and camera != null:
+	if in_combat and camera != null and not (running and dir.length() > 0.1):
 		# Fighting: no lock-on. You face where the camera looks, so you aim punches with the mouse.
 		_yaw_pivot.rotation.y = lerp_angle(_yaw_pivot.rotation.y, camera.get_yaw(), 1.0 - exp(-TURN_SPEED * 1.5 * delta))
 	elif dir.length() > 0.1:
@@ -120,16 +139,52 @@ func _process_walk(delta: float) -> void:
 		_model.pose_crouch(_anim_phase * 1.5, clampf(speed / CROUCH_SPEED, 0.0, 1.0))
 	else:
 		_model.walk(_anim_phase, clampf(speed / RUN_SPEED * 1.4, 0.0, 1.0))
+	if _jump_crouch > 0.0:
+		_model.pose_jump_crouch()
+	elif _airborne and _air_time > 0.08:
+		_model.pose_jump_air(velocity.y / Tuning.JUMP_SPEED)
+	elif _land > 0.0:
+		_model.pose_jump_land(1.0 - _land / Tuning.JUMP_LAND_TIME)
 	if carrying:
-		_model.pose_hold(stroke)
-	elif petting_ground and crouching:
-		_model.arm_r.rotation.x = 0.65 + stroke
-		_model.forearm_r.rotation.x = 0.18
+		_model.pose_hold(stroke, carrying_dog)
+	elif petting_ground:
+		_model.pose_kneel(stroke, petting_low)
 	var holding := phone_out and not (carrying or petting_ground or in_combat)
 	if holding:
 		_model.arm_r.rotation = Vector3(0.5, 0, -0.08)
 		_model.forearm_r.rotation = Vector3(1.45, 0, 0)
 	_show_phone_prop(holding)
+
+
+## Standing on the ground with free hands and nothing else going on.
+func can_jump() -> bool:
+	return state == State.ON_FOOT and is_on_floor() and _jump_crouch <= 0.0 and _land <= 0.0 \
+		and not (crouching or carrying or petting_ground or in_combat)
+
+
+func is_airborne() -> bool:
+	return _airborne
+
+
+## Notices leaving the ground and landing again.
+func _update_air(delta: float) -> void:
+	_land = maxf(0.0, _land - delta)
+	if is_on_floor() and velocity.y <= 0.1:
+		if _airborne and _air_time > 0.15:   # not for little steps down
+			_land = Tuning.JUMP_LAND_TIME
+		_airborne = false
+		_air_time = 0.0
+	else:
+		_air_time += delta
+		if _air_time > 0.12:
+			_airborne = true
+
+
+func _clear_jump() -> void:
+	_jump_crouch = 0.0
+	_airborne = false
+	_air_time = 0.0
+	_land = 0.0
 
 
 ## A little phone in your right hand.
@@ -147,12 +202,15 @@ func _show_phone_prop(on: bool) -> void:
 
 func _process_knockdown(delta: float) -> void:
 	_knock_time += delta
+	var stand_at := Tuning.RAGDOLL_TIME - 0.6
+	if input_enabled and Input.is_action_just_pressed("jump") and can_skip_knockdown():
+		_knock_time = stand_at
 	if _model.is_ragdoll():
 		# the body flops on its own; we (and the camera) follow it, then get up where it stopped
 		var at := _model.ragdoll_ground_position()
 		global_position = global_position.lerp(at, 1.0 - exp(-12.0 * delta))
 		velocity = Vector3.ZERO
-		if _knock_time >= KNOCKDOWN_TIME - 0.6:
+		if _knock_time >= stand_at:
 			global_position = at
 			_model.stop_ragdoll()
 			_model.rotation.x = -1.45
@@ -166,15 +224,16 @@ func _process_knockdown(delta: float) -> void:
 	move_and_slide()
 
 	# Fall flat on the ground, stay a moment, then stand back up.
-	var lying := _knock_time < KNOCKDOWN_TIME - 0.6
+	var lying := _knock_time < stand_at
 	var k := 1.0 - exp(-10.0 * delta)
 	_model.rotation.x = lerpf(_model.rotation.x, -1.45 if lying else 0.0, k)
 	_model.position.y = lerpf(_model.position.y, 0.18 if lying else 0.0, k)
 	_model.walk(0.0, 0.0)
-	if _knock_time >= KNOCKDOWN_TIME:
+	if _knock_time >= Tuning.RAGDOLL_TIME:
 		_model.rotation.x = 0.0
 		_model.position.y = 0.0
 		state = State.ON_FOOT
+		got_up.emit()
 
 
 func _apply_gravity(delta: float) -> void:
@@ -187,6 +246,7 @@ func _apply_gravity(delta: float) -> void:
 ## Hide/disable the on-foot body while riding (the motor shows a rider model).
 func set_riding(on: bool) -> void:
 	_model.stop_ragdoll()
+	_clear_jump()
 	crouching = false
 	state = State.RIDING if on else State.ON_FOOT
 	visible = not on
@@ -219,6 +279,11 @@ func get_facing_yaw() -> float:
 
 func face_yaw(yaw: float) -> void:
 	_yaw_pivot.rotation.y = yaw
+
+
+func can_skip_knockdown() -> bool:
+	return state == State.KNOCKED_DOWN and _knock_time >= Tuning.RAGDOLL_SKIP_AFTER \
+		and _knock_time < Tuning.RAGDOLL_TIME - 0.6
 
 
 ## Thrown off the motor in a crash.

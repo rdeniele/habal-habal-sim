@@ -36,11 +36,7 @@ func _ready() -> void:
 	offset_bottom = -160
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.12, 0.93)
-	sb.set_corner_radius_all(16)
-	sb.set_content_margin_all(18)
-	sb.border_color = Color("#14a39a")
+	var sb := UiStyle.box(UiStyle.PANEL, 16, 18, UiStyle.YELLOW, 0)
 	sb.border_width_left = 4
 	add_theme_stylebox_override("panel", sb)
 
@@ -80,8 +76,7 @@ func choose(speaker: String, text: String, options: Array) -> int:
 		var b := Button.new()
 		b.text = "[%d]  %s" % [i + 1, options[i]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.y = 38
+		UiStyle.style_button(b)
 		b.add_theme_font_size_override("font_size", 17)
 		var idx := i
 		b.pressed.connect(func() -> void: _pick(idx))

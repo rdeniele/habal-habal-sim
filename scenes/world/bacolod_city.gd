@@ -14,15 +14,11 @@ const STREAM_INTERVAL := 0.5       # seconds between "which chunks do I need" ch
 const POST_ROAD_CLEARANCE := 0.5   # includes the post's 0.3 m collision box
 const ROAD_SURFACE_CELL := 100.0
 
-const WALL_COLORS := ["#f2c14e", "#f78154", "#4d9de0", "#7bc96f", "#e8a0a0", "#f4e9cd",
-	"#c9a7eb", "#5fc4b8", "#ffb5a7", "#e8e288", "#a3d5ff", "#d9d4c7"]
-const ROOF_COLORS := ["#9aa5ab", "#b5652b", "#3d6fa0", "#8c3b2f", "#7d8b8f", "#4f7a4a"]
 const AREA_COLORS := {
 	"park": Color("#6fae5a"), "grass": Color("#86b96a"), "pitch": Color("#5f9e4c"),
 	"cemetery": Color("#93a97f"), "beach": Color("#e9d8a6"), "water": Color("#3f87b5"),
 }
 const MAJOR_CLASSES := ["motorway", "trunk", "primary", "secondary", "trunk_link", "primary_link"]
-const FLOOR_H := 3.2
 
 var meta: Dictionary = {}
 var landmarks: Array[Dictionary] = []
@@ -43,10 +39,13 @@ var _play_rect := Rect2()
 var _sea := PackedVector2Array()
 var _boundary := PackedVector2Array()   # Bacolod city limits
 var _stalls_by_chunk := {}           # chunk key -> Array of generated stall dicts
+var _shop_doors := {}                # building key -> BuildingKit opts for the shops you can walk into
 var _road_surface_grid := {}        # cell -> asphalt triangles; read-only during streaming
 
-var _mat_wall: ShaderMaterial
-var _mat_roof: StandardMaterial3D
+var _mat_wall: StandardMaterial3D
+var _mat_glass: ShaderMaterial
+var _detail_range := 180.0
+var _full_detail := true
 var _mat_road: StandardMaterial3D
 var _mat_sidewalk: StandardMaterial3D
 var _mat_paint: StandardMaterial3D
@@ -84,6 +83,7 @@ func _ready() -> void:
 	add_child(_billboards)
 	_load_graph()
 	_load_places()
+	_pick_enterable_shops()
 	_build_ground()
 	_build_sea()
 	_build_big_areas()
@@ -332,6 +332,87 @@ func _load_places() -> void:
 				"name": str(lm["name"]), "door": door, "front": front})
 
 
+## A few real city buildings near home become shops you can walk into (a sari-sari store and a
+## karinderya, taking turns): small one or two storey boxes right by a street. Each gets a door
+## in the middle of its street side and is added to `places` (the door point is in front of it).
+func _pick_enterable_shops() -> void:
+	var home: Vector3 = get_place("home").get("door", Vector3.ZERO)
+	var cx := floori(home.x / _chunk_size)
+	var cz := floori(home.z / _chunk_size)
+	var found: Array = []   # [distance, key, opts, door, front]
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var key := "%d_%d" % [cx + dx, cz + dz]
+			if not _available.has(key):
+				continue
+			var data := _read_json(MAP_DIR + "chunks/" + key + ".json")
+			var streets := BuildingKit.street_index(data.get("roads", []))
+			for bd: Dictionary in data.get("buildings", []):
+				var shop := _shop_candidate(bd, streets)
+				if not shop.is_empty():
+					shop[0] = home.distance_to(shop[3])
+					found.append(shop)
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var kinds := [["sari_sari", "Sari-sari Store"], ["karinderya", "Karinderya"]]
+	var taken: Array[Vector3] = []
+	for p in places:
+		taken.append(p["door"])
+	for s in food_stalls:
+		taken.append(s)
+	var made := 0
+	for shop: Array in found:
+		if made >= Tuning.ENTERABLE_SHOPS:
+			break
+		var door: Vector3 = shop[3]
+		var clear := true
+		for t in taken:
+			if Vector2(t.x - door.x, t.z - door.z).length() < 40.0:
+				clear = false
+				break
+		if not clear:
+			continue
+		var kind: Array = kinds[made % kinds.size()]
+		_shop_doors[shop[1]] = shop[2]
+		places.append({"id": "%s_%d" % [kind[0], made / kinds.size() + 1], "type": kind[0], "name": kind[1],
+			"door": door, "front": shop[4]})
+		taken.append(door)
+		made += 1
+
+
+## [0, key, kit opts, door point, front] when this building can be a walk-in shop, else [].
+func _shop_candidate(bd: Dictionary, streets: Dictionary) -> Array:
+	var raw := _pts(bd["p"])
+	var h := float(bd["h"])
+	if raw.size() != 4 or h > 7.0 or str(bd.get("t", "")) in ["church", "cathedral", "religious"]:
+		return []
+	var poly := raw.duplicate()
+	if BuildingKit._area(poly) < 0.0:
+		poly.reverse()
+	var area := BuildingKit._area(poly)
+	if area < 35.0 or area > 220.0 or not BuildingKit._is_boxy(poly):
+		return []
+	var centre := BuildingKit._centroid(poly)
+	var street := BuildingKit.nearest_street(streets, centre)
+	if street.x == INF:
+		return []
+	var front := BuildingKit._front_wall(poly, street)
+	var p0 := poly[front]
+	var p1 := poly[(front + 1) % 4]
+	var length := p0.distance_to(p1)
+	var mid := (p0 + p1) * 0.5
+	if length < 5.0 or mid.distance_to(street) > 16.0:
+		return []
+	var u := (p1 - p0) / length
+	var n := Vector2(u.y, -u.x)
+	var door := Vector3(mid.x + n.x * 1.4, 0, mid.y + n.y * 1.4)
+	return [0.0, _building_key(raw), {"front": front, "door_at": length * 0.5, "style": "store"}, door,
+		Vector3(n.x, 0, n.y)]
+
+
+static func _building_key(raw: PackedVector2Array) -> String:
+	return "%.1f,%.1f" % [raw[0].x, raw[0].y]
+
+
 ## About one in five of the generated stores is a 6/Seven, and always the one nearest home.
 func _pick_seven_stores() -> void:
 	var home := Vector3.ZERO
@@ -359,9 +440,21 @@ func _pick_seven_stores() -> void:
 # --- Materials & shared meshes --------------------------------------------------------
 
 func _make_materials() -> void:
-	_mat_wall = BuildingArt.wall_material()   # painted facade images, lit windows at night
-	glow_materials.append(_mat_wall)
-	_mat_roof = BuildingArt.roof_material()
+	# buildings: plain painted parts (vertex colors) and window glass that lights up at night
+	_mat_wall = StandardMaterial3D.new()
+	_mat_wall.vertex_color_use_as_albedo = true
+	_mat_wall.vertex_color_is_srgb = true
+	_mat_wall.roughness = 0.88
+	_mat_glass = ShaderMaterial.new()
+	_mat_glass.shader = load("res://scenes/world/window_glass.gdshader")
+	_mat_glass.set_meta("max_energy", 1.4)
+	glow_materials.append(_mat_glass)
+	match Settings.graphics:
+		"low":
+			_detail_range = 110.0
+			_full_detail = false
+		"high":
+			_detail_range = 260.0
 	_mat_road = TextureFactory.material(TextureFactory.asphalt(), false)
 	_mat_sidewalk = TextureFactory.material(TextureFactory.sidewalk(), false)
 	_mat_ground = TextureFactory.material(TextureFactory.grass())
@@ -521,7 +614,7 @@ func _prepare_chunk(key: String) -> Dictionary:
 	rng.seed = hash(key)
 	var out := {
 		"side": MeshBuilder.new(), "road": MeshBuilder.new(), "paint": MeshBuilder.new(),
-		"area": MeshBuilder.new(), "wall": MeshBuilder.new(), "roof": MeshBuilder.new(),
+		"area": MeshBuilder.new(), "wall": MeshBuilder.new(), "detail": MeshBuilder.new(), "glass": MeshBuilder.new(),
 		"faces": PackedVector3Array(), "posts": [] as Array[Transform3D], "lamps": [] as Array[Transform3D],
 		"wires": [] as Array[Transform3D], "trees": [] as Array[Transform3D], "billboards": [] as Array[Dictionary],
 	}
@@ -547,8 +640,14 @@ func _prepare_chunk(key: String) -> Dictionary:
 		_strip(out["area"], _pts(rv["pts"]), float(rv["w"]) * 0.5, 0.03, 6.0, Color("#3f87b5"))
 	# Buildings
 	var faces := PackedVector3Array()
+	var kit := BuildingKit.Out.new()
+	kit.wall = out["wall"]
+	kit.detail = out["detail"]
+	kit.glass = out["glass"]
+	kit.full = _full_detail
+	var streets := BuildingKit.street_index(data.get("roads", []))
 	for bd: Dictionary in data.get("buildings", []):
-		_add_building(bd, out["wall"], out["roof"], faces)
+		_add_building(bd, kit, streets, faces)
 	out["faces"] = faces
 	out["billboards"] = Billboards.plan(self, key, data)
 	return out
@@ -559,7 +658,8 @@ func _finish_chunk(key: String, d: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Chunk_" + key
 	for pair: Array in [["side", _mat_sidewalk, false], ["road", _mat_road, false], ["paint", _mat_paint, false],
-			["area", _mat_ground, false], ["wall", _mat_wall, true], ["roof", _mat_roof, true]]:
+			["area", _mat_ground, false], ["wall", _mat_wall, true], ["detail", _mat_wall, false],
+			["glass", _mat_glass, false]]:
 		var mb: MeshBuilder = d[pair[0]]
 		if mb.is_empty():
 			continue
@@ -567,6 +667,13 @@ func _finish_chunk(key: String, d: Dictionary) -> Node3D:
 		mi.mesh = mb.commit(pair[1])
 		if not pair[2]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# the small parts only near you (they're too small to see further away)
+		if pair[0] == "detail":
+			mi.visibility_range_end = _detail_range
+			mi.visibility_range_end_margin = 20.0
+		elif pair[0] == "glass":
+			mi.visibility_range_end = _detail_range * 1.6
+			mi.visibility_range_end_margin = 20.0
 		root.add_child(mi)
 
 	var posts: Array[Transform3D] = d["posts"]
@@ -746,52 +853,27 @@ func _add_multimesh(parent: Node3D, mesh: Mesh, xforms: Array[Transform3D], shad
 	parent.add_child(mmi)
 
 
-## Extruded footprint: textured walls + roof, and collision triangles for the walls.
-func _add_building(bd: Dictionary, mb_wall: MeshBuilder, mb_roof: MeshBuilder, faces: PackedVector3Array) -> void:
+## A city building (see BuildingKit), plus collision triangles for its walls.
+func _add_building(bd: Dictionary, kit: BuildingKit.Out, streets: Dictionary, faces: PackedVector3Array) -> void:
 	var poly := _pts(bd["p"])
 	var n := poly.size()
 	if n < 3:
 		return
 	var h := float(bd["h"])
-	var ci := int(bd["c"])
-	var wall_col := Color(WALL_COLORS[ci % WALL_COLORS.size()])
-	var roof_col := Color(ROOF_COLORS[ci % ROOF_COLORS.size()])
-	if str(bd.get("t", "")) in ["church", "cathedral"]:
-		wall_col = Color("#e8dcc4")
-	var church := str(bd.get("t", "")) in ["church", "cathedral"]
-	# the same building always gets the same look
-	var look := RandomNumberGenerator.new()
-	look.seed = hash(poly[0]) + ci
-	var floors := maxi(1, roundi(h / FLOOR_H))
-	var floor_h := h / floors
-	var upper: int = BuildingArt.CHURCH if church else BuildingArt.UPPER[look.randi() % BuildingArt.UPPER.size()]
-	var u := 0.0
+	var centre := Vector2.ZERO
+	for p in poly:
+		centre += p / n
+	var opts: Dictionary = _shop_doors.get(_building_key(poly), {})
+	BuildingKit.add(poly, h, int(bd["c"]), str(bd.get("t", "")), BuildingKit.nearest_street(streets, centre), kit,
+		opts.duplicate())
 	for i in n:
 		var p0 := poly[i]
 		var p1 := poly[(i + 1) % n]
-		var d := p1 - p0
-		var length := d.length()
-		if length < 0.05:
+		if p0.distance_to(p1) < 0.05:
 			continue
-		var normal := Vector3(d.y, 0, -d.x) / length   # outward for our footprint winding
-		var bays := maxi(1, roundi(length / FLOOR_H))
-		# ground floor: each bay is its own house front or shop
-		for k in bays:
-			mb_wall.layer = BuildingArt.CHURCH if church else BuildingArt.GROUND[look.randi() % BuildingArt.GROUND.size()]
-			mb_wall.add_wall(p0 + d * (float(k) / bays), p0 + d * (float(k + 1) / bays), 0.0, floor_h, normal, wall_col,
-				1.0, 0.0, 1.0 / floor_h)   # right-to-left from outside, so signs read
-		if floors > 1:
-			mb_wall.layer = upper
-			mb_wall.add_wall(p0, p1, floor_h, h, normal, wall_col, u + bays, u, 1.0 / floor_h)
-		u += bays
 		var a := Vector3(p0.x, 0, p0.y)
 		var b := Vector3(p1.x, 0, p1.y)
-		var c := Vector3(p1.x, h, p1.y)
-		var e := Vector3(p0.x, h, p0.y)
-		faces.append_array(PackedVector3Array([a, b, c, a, c, e]))
-	var tris := Geometry2D.triangulate_polygon(poly)
-	for i in range(0, tris.size(), 3):
-		mb_roof.add_flat_tri(poly[tris[i]], poly[tris[i + 1]], poly[tris[i + 2]], h + 0.02, roof_col, 0.5)
+		faces.append_array(PackedVector3Array([a, b, Vector3(p1.x, h, p1.y), a, Vector3(p1.x, h, p1.y), Vector3(p0.x, h, p0.y)]))
 
 
 ## Generated sari-sari store: little stall with an awning facing the road.
@@ -862,23 +944,22 @@ func _build_places() -> void:
 		add_child(lot)
 		match str(p["type"]):
 			"home":
-				_place_box(lot, body, Vector3(8.5, 5.6, 7.0), Vector3(0, 0, 5.0), Color("#ffd6a5"), Color("#b5652b"))
-				LowPoly.box(lot, Vector3(1.3, 2.2, 0.12), Color("#6b4226"), Vector3(0, 1.1, 1.45))
+				_kit_place(lot, body, Vector3(8.5, 5.6, 7.0), 5.0, {"style": "house", "roof": "hip",
+					"wall": Color("#ffd6a5"), "roof_color": Color("#b5652b")})
 				for sx: float in [-1.0, 1.0]:
 					var fence_pos := Vector3(sx * 3.4, 0.5, 0.6)
 					LowPoly.box(lot, Vector3(4.6, 1.0, 0.15), Color("#e9e4d8"), fence_pos)
 					_add_box_collider(body, lot, fence_pos, Vector3(4.6, 1.0, 0.15))
-				LowPoly.label(lot, p["name"], Vector3(0, 8.0, 5.0), 1.1)
+				_facade_sign(lot, p["name"], Vector3(0, 2.55, 1.5), Vector2(2.0, 0.42), Color("#6b4226"), 0.2)
 			"repair_shop":
-				_place_box(lot, body, Vector3(7, 3.4, 4), Vector3(0, 0, 5), Color("#176960"), Color("#444e54"))
-				LowPoly.box(lot, Vector3(4, 2.5, 0.15), Color("#25323a"), Vector3(0, 1.25, 2.95))
+				_kit_place(lot, body, Vector3(7.0, 3.4, 4.0), 5.0, {"style": "garage", "roof": "flat",
+					"wall": Color("#176960")})
 				LowPoly.box(lot, Vector3(7.4, 0.25, 2.5), Color("#e9ad42"), Vector3(0, 3.0, 2.2))
-				LowPoly.label(lot, p["name"], Vector3(0, 4.6, 3), 0.7)
+				_facade_sign(lot, p["name"], Vector3(0, 3.35, 1.0), Vector2(5.0, 0.6), Color("#25323a"), 0.3)
 			"motor_shop":
-				_place_box(lot, body, Vector3(11.0, 4.5, 9.0), Vector3(0, 0, 5.5), Color("#3d8bd9"), Color("#9aa5ab"))
-				LowPoly.box(lot, Vector3(6.5, 3.2, 0.1), Color("#2b2d31"), Vector3(0, 1.6, 0.96))
-				LowPoly.box(lot, Vector3(11.2, 0.9, 0.2), Color("#ffd166"), Vector3(0, 3.95, 0.9))
-				LowPoly.label(lot, p["name"], Vector3(0, 7.0, 5.5), 1.1)
+				_kit_place(lot, body, Vector3(11.0, 4.5, 9.0), 5.5, {"style": "showroom", "roof": "flat",
+					"wall": Color("#3d8bd9")})
+				_facade_sign(lot, p["name"], Vector3(0, 3.75, 1.0), Vector2(9.0, 0.9), Color("#ffd166"), 0.5)
 			"driving_school":
 				_place_box(lot, body, Vector3(10.0, 4.0, 6.0), Vector3(-12.0, 0, 4.0), Color("#7bc96f"), Color("#3d6fa0"))
 				var pave := MeshInstance3D.new()
@@ -897,12 +978,57 @@ func _build_places() -> void:
 			"gas_station":
 				_build_gas_station(lot, body)
 				LowPoly.label(lot, "Gasolinahan", Vector3(0, 7.2, 3.0), 0.9)
+			"sari_sari", "karinderya":
+				# the building is part of the city chunk: only its name on the signboard here
+				var l := LowPoly.label(lot, str(p["name"]).to_upper(), Vector3(0, 3.27, 1.24), 0.34)
+				l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+				l.rotation.y = PI
+				l.modulate = Color("#25323a")
+				l.visibility_range_end = 120.0
 			"clinic":
 				LowPoly.box(lot, Vector3(0.2, 3.0, 0.2), Color("#dddddd"), Vector3(1.5, 1.5, 0.3))
 				LowPoly.box(lot, Vector3(1.0, 0.3, 0.1), Color("#e63946"), Vector3(1.5, 3.1, 0.3))
 				LowPoly.box(lot, Vector3(0.3, 1.0, 0.1), Color("#e63946"), Vector3(1.5, 3.1, 0.3))
 				LowPoly.label(lot, p["name"], Vector3(1.5, 4.4, 0.3), 0.6)
-		MeshMerger.merge(lot, [], 600.0)   # performance: one mesh per place
+		MeshMerger.merge(lot, [lot.get_node_or_null("Kit")], 600.0)   # performance: one mesh per place
+
+
+## A game place built with the same low-poly kit as the city, its front wall facing the road
+## (local -Z) and its door at the place's door point (local x = 0).
+## size = width, height, depth; mid_z = how far back the middle of the house sits.
+func _kit_place(lot: Node3D, body: StaticBody3D, size: Vector3, mid_z: float, opts: Dictionary) -> void:
+	var z0 := mid_z - size.z * 0.5
+	var z1 := mid_z + size.z * 0.5
+	var hw := size.x * 0.5
+	var poly := PackedVector2Array([Vector2(-hw, z0), Vector2(hw, z0), Vector2(hw, z1), Vector2(-hw, z1)])
+	var out := BuildingKit.Out.new()
+	opts["front"] = 0
+	opts["door_at"] = hw
+	BuildingKit.add(poly, size.y, 0, "", Vector2(INF, INF), out, opts)
+	var kit := Node3D.new()
+	kit.name = "Kit"
+	lot.add_child(kit)
+	for pair: Array in [[out.wall, _mat_wall, true], [out.detail, _mat_wall, false], [out.glass, _mat_glass, false]]:
+		var mb: MeshBuilder = pair[0]
+		if mb.is_empty():
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mb.commit(pair[1])
+		if not pair[2]:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 600.0
+		kit.add_child(mi)
+	_add_box_collider(body, lot, Vector3(0, size.y * 0.5, mid_z), size)
+
+
+## A name board fixed on a wall (instead of a name floating in the sky).
+func _facade_sign(lot: Node3D, text: String, at: Vector3, board: Vector2, color: Color, font: float) -> void:
+	LowPoly.box(lot, Vector3(board.x, board.y, 0.1), color, at + Vector3(0, 0, -0.08))
+	var l := LowPoly.label(lot, text, at + Vector3(0, 0, -0.15), font)
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	l.rotation.y = PI   # the front of a lot faces -Z
+	l.modulate = Color("#25323a") if color.get_luminance() > 0.6 else Color("#fff6e0")
+	l.visibility_range_end = 120.0
 
 
 func _place_box(lot: Node3D, body: StaticBody3D, size: Vector3, pos: Vector3, wall: Color, roof: Color) -> void:

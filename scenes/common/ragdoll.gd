@@ -14,7 +14,7 @@ const GROUND_GRIP := 0.65     # how much sliding speed is kept while touching th
 var model: CharacterModel
 var _p := {}                  # name -> position (world)
 var _old := {}                # name -> position one step ago
-var _sticks: Array = []       # [a, b, length, min_only]
+var _sticks: Array = []       # [a, b, length, min_only, stiffness]
 var _ground := 0.0
 var _scale := 1.0
 
@@ -45,13 +45,19 @@ func begin(m: CharacterModel, velocity: Vector3, pitch: Vector3) -> void:
 		_stick("el_" + s, "hand_" + s)
 		_stick("hip_" + s, "knee_" + s)
 		_stick("knee_" + s, "foot_" + s)
-		# limits, so limbs don't fold through the body
-		_stick("hand_" + s, "chest", 0.2)
-		_stick("foot_" + s, "pelvis", 0.35)
-		_stick("knee_" + s, "chest", 0.35)
-	_stick("head", "pelvis", 0.55)
-	_stick("knee_l", "knee_r", 0.16)
-	_stick("foot_l", "foot_r", 0.14)
+		# soft limits, so limbs don't fold through the body but don't snap either
+		var soft := Tuning.RAGDOLL_JOINT_SOFTNESS
+		_stick("hand_" + s, "chest", 0.2, soft)
+		_stick("foot_" + s, "pelvis", 0.35, soft)
+		_stick("knee_" + s, "chest", 0.35, soft)
+		# muscle tension: arms and legs try to stay a bit stretched out
+		var arm := (_p["sh_" + s] as Vector3).distance_to(_p["el_" + s]) + (_p["el_" + s] as Vector3).distance_to(_p["hand_" + s])
+		var leg := (_p["hip_" + s] as Vector3).distance_to(_p["knee_" + s]) + (_p["knee_" + s] as Vector3).distance_to(_p["foot_" + s])
+		_sticks.append(["sh_" + s, "hand_" + s, arm * 0.8, false, Tuning.RAGDOLL_TENSION])
+		_sticks.append(["hip_" + s, "foot_" + s, leg * 0.9, false, Tuning.RAGDOLL_TENSION])
+	_stick("head", "pelvis", 0.55, Tuning.RAGDOLL_JOINT_SOFTNESS)
+	_stick("knee_l", "knee_r", 0.16, Tuning.RAGDOLL_JOINT_SOFTNESS)
+	_stick("foot_l", "foot_r", 0.14, Tuning.RAGDOLL_JOINT_SOFTNESS)
 
 
 func pelvis_position() -> Vector3:
@@ -62,11 +68,11 @@ func ground_height() -> float:
 	return _ground
 
 
-func _stick(a: String, b: String, at_least: float = -1.0) -> void:
+func _stick(a: String, b: String, at_least: float = -1.0, stiffness: float = 1.0) -> void:
 	if at_least > 0.0:
-		_sticks.append([a, b, at_least * _scale, true])
+		_sticks.append([a, b, at_least * _scale, true, stiffness])
 	else:
-		_sticks.append([a, b, (_p[a] as Vector3).distance_to(_p[b]), false])
+		_sticks.append([a, b, (_p[a] as Vector3).distance_to(_p[b]), false, stiffness])
 
 
 func _find_ground(from: Vector3, fallback: float) -> float:
@@ -87,6 +93,10 @@ func _physics_process(delta: float) -> void:
 		var next: Vector3 = cur + (cur - (_old[n] as Vector3)) * AIR_DRAG + Vector3.DOWN * GRAVITY * delta * delta
 		_old[n] = cur
 		_p[n] = next
+	# how fast each point is coming down, to bounce the hard hits
+	var falling := {}
+	for n: String in _p:
+		falling[n] = (_old[n] as Vector3).y - (_p[n] as Vector3).y
 	for _i in ITERATIONS:
 		for s: Array in _sticks:
 			var a: Vector3 = _p[s[0]]
@@ -95,7 +105,7 @@ func _physics_process(delta: float) -> void:
 			var length := d.length()
 			if length < 0.0001 or (s[3] and length >= s[2]):
 				continue
-			var fix := d * ((length - float(s[2])) / length * 0.5)
+			var fix := d * ((length - float(s[2])) / length * 0.5 * float(s[4]))
 			_p[s[0]] = a + fix
 			_p[s[1]] = b - fix
 		for n: String in _p:
@@ -107,6 +117,11 @@ func _physics_process(delta: float) -> void:
 				# scrape along the ground and lose speed
 				_old[n] = Vector3(lerpf(q.x, o.x, GROUND_GRIP), q.y, lerpf(q.z, o.z, GROUND_GRIP))
 				_p[n] = q
+	for n: String in _p:
+		var q: Vector3 = _p[n]
+		if falling[n] > 3.0 * delta and q.y < _ground + 0.13 * _scale:
+			var o: Vector3 = _old[n]
+			_old[n] = Vector3(o.x, q.y - float(falling[n]) * Tuning.RAGDOLL_BOUNCE, o.z)
 	# don't fly through walls
 	for n: String in ["pelvis", "chest", "head"]:
 		var ray := PhysicsRayQueryParameters3D.create(_old[n], _p[n], 1)

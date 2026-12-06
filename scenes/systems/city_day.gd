@@ -156,7 +156,7 @@ func _physics_process(delta: float) -> void:
 		apply()
 	var motor: Motorcycle = game.motor
 	var here := motor.global_position
-	var outside: bool = TrainingGround.contains(here) or game._inside_mall
+	var outside: bool = TrainingGround.contains(here) or game.is_indoors()
 	var wet := kind in ["rain", "flood"] and not outside
 	var inside := in_zone(here) and not outside
 
@@ -192,7 +192,7 @@ func _process(delta: float) -> void:
 		var cam := get_viewport().get_camera_3d()
 		if cam != null:
 			_rain.global_position = cam.global_position + Vector3(0, 8, 0)
-		_rain.visible = not game._inside_mall
+		_rain.visible = not game.is_indoors()
 	_update_peek(delta)
 	if not GameState.story_done or game._ending_day:
 		return

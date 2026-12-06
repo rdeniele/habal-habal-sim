@@ -11,7 +11,8 @@ signal ran_off          # finished tumbling and running after a crash
 enum Mood { IDLE, WALK, SIT, LIE, FLEE }
 enum Trust { UNFED, FED, PETTED }
 
-const MODELS := {"dog": "res://assets/animals/dog.glb", "cat": "res://assets/animals/cat.glb"}
+## Flat low-poly ones from tools/blender/make_animals_lowpoly.py (older: dog.glb, cat.glb)
+const MODELS := {"dog": "res://assets/animals/dog_v2.glb", "cat": "res://assets/animals/cat_v2.glb"}
 ## [coat, patch, muzzle]
 const COATS := {
 	"dog": [["#c08a52", "#e9dcc4", "#e3cfae"], ["#2d2826", "#d8cfc2", "#8a6a4c"], ["#e8dfcd", "#b98a58", "#f2ead9"],
@@ -25,7 +26,7 @@ var look_seed := 0              # same seed = same coat (saved for pets)
 var pet := false                # yours: waits at home, never runs from you
 var trust := Trust.UNFED
 var _eating := 0.0
-var held := ""                 # "" free, "arms", "board" or "lap"
+var held := ""                 # "" free, "arms", "hug" (upright), "board" or "lap"
 var _happy := 0.0               # being petted
 var _vel := Vector3.ZERO        # tumbling after a crash
 var _ground := 0.0
@@ -46,6 +47,8 @@ var _tail: Node3D
 var _legs: Array[Node3D] = []  # FL, FR, BL, BR
 var _rest: Dictionary = {}     # node -> rest position
 var _audio: AudioStreamPlayer3D
+var friendly := false          # half the strays aren't afraid of you and come over (on foot)
+var _coming := false
 var _rng := RandomNumberGenerator.new()
 static var _materials: Dictionary = {}
 
@@ -75,6 +78,8 @@ func setup(p_kind: String, p_a: Vector3, p_b: Vector3, seed_value: int) -> void:
 			var k := ["Coat", "Patch", "Muzzle"].find(m.resource_name) if m != null else -1
 			if k >= 0:
 				mi.set_surface_override_material(i, _coat_material(str(coat[k])))
+			elif m is BaseMaterial3D:
+				(m as BaseMaterial3D).vertex_color_use_as_albedo = true   # the baked shading
 	scale = Vector3.ONE * _rng.randf_range(0.9, 1.08)
 	_audio = AudioStreamPlayer3D.new()
 	_audio.bus = "SFX"
@@ -87,6 +92,7 @@ func setup(p_kind: String, p_a: Vector3, p_b: Vector3, seed_value: int) -> void:
 	rotation.y = _rng.randf() * TAU
 	_phase = _rng.randf() * TAU
 	_voice_left = _rng.randf_range(4.0, 30.0)
+	friendly = _rng.randf() < 0.5
 
 
 static func _coat_material(hex: String) -> StandardMaterial3D:
@@ -94,6 +100,7 @@ static func _coat_material(hex: String) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color(hex)
 		m.roughness = 0.9
+		m.vertex_color_use_as_albedo = true   # baked light and shadow
 		_materials[hex] = m
 	return _materials[hex]
 
@@ -150,7 +157,7 @@ func hold_in(parent: Node3D, local: Transform3D, how: String) -> void:
 	transform = Transform3D(local.basis.scaled(Vector3.ONE * scale.x), local.origin)
 	if moved:
 		reset_physics_interpolation()
-	mood = Mood.SIT if how == "board" else Mood.LIE
+	mood = Mood.SIT if how == "board" else (Mood.IDLE if how == "hug" else Mood.LIE)
 
 
 ## Thrown off in a crash: flies, flops with loose legs, gets up and bolts. Never hurt.
@@ -217,9 +224,10 @@ func _flail(delta: float, amount: float) -> void:
 
 
 func feed() -> void:
-	if trust != Trust.UNFED:
+	if _eating > 0.0 or held != "":
 		return
-	trust = Trust.FED
+	if trust == Trust.UNFED:
+		trust = Trust.FED
 	mood = Mood.IDLE
 	_goal = _along
 	_mood_left = 4.0
@@ -236,7 +244,7 @@ func can_carry() -> bool:
 
 
 func pet_on_ground() -> bool:
-	if trust != Trust.FED or _eating > 0.0 or held != "":
+	if (trust == Trust.UNFED and not pet) or _eating > 0.0 or held != "":
 		return false
 	trust = Trust.PETTED
 	mood = Mood.SIT
@@ -244,6 +252,51 @@ func pet_on_ground() -> bool:
 	_mood_left = 4.0
 	caress()
 	return true
+
+
+## Move to `spot` facing `yaw` and hold still to be petted (dogs stand, cats sit).
+func pose_for_petting(spot: Vector3, yaw: float) -> void:
+	a = spot
+	b = spot
+	_along = 0.0
+	_goal = 0.0
+	_coming = false
+	global_position = spot
+	rotation = Vector3(0, yaw, 0)
+	mood = Mood.IDLE if kind == "dog" else Mood.SIT
+	_mood_left = 5.0
+	reset_physics_interpolation()
+
+
+## Where a hand goes: on top of the dog's head, or against the cat's cheek.
+func head_point() -> Vector3:
+	return _head.global_transform * (Vector3(0, 0.09, -0.04) if kind == "dog" else Vector3(0.04, 0.04, -0.04))
+
+
+## A friendly stray trots up and sits down in front of you. Call every frame while it should.
+func come_to(target: Vector3) -> void:
+	if held != "" or mood == Mood.FLEE or _eating > 0.0 or _happy > 0.0:
+		_coming = false
+		return
+	_coming = true
+	var here := global_position
+	var flat := Vector3(target.x - here.x, 0, target.z - here.z)
+	var delta := get_physics_process_delta_time()
+	var speed := 0.0
+	if flat.length() > 1.1:
+		speed = 1.5 if kind == "dog" else 1.1
+		mood = Mood.WALK
+		a = here + flat.normalized() * speed * delta
+	else:
+		mood = Mood.SIT
+		a = here
+	b = a
+	_along = 0.0
+	_goal = 0.0
+	_mood_left = 3.0
+	rotation.y = lerp_angle(rotation.y, atan2(-flat.x, -flat.z), 1.0 - exp(-8.0 * delta))
+	global_position = a
+	_animate(delta, speed)
 
 
 ## A caress: head up, tail going, a purr or a pant, and a little heart.
@@ -284,6 +337,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if held != "":
 		_animate(delta, 0.0)
+		return
+	if _coming:
+		_coming = false   # moved by come_to() this frame
 		return
 	_mood_left -= delta
 	_voice_left -= delta
@@ -340,6 +396,8 @@ func _animate(delta: float, speed: float) -> void:
 		head_pitch = 0.22 + sin(_happy * 6.0) * 0.06
 	elif _eating > 0.0:
 		head_pitch = -0.55 + sin(_eating * 13.0) * 0.09
+	if held == "hug" and kind == "cat":
+		head_pitch -= 1.0   # upright in your arms: still looking ahead, not at the sky
 	match mood:
 		Mood.WALK, Mood.FLEE:
 			if speed > 0.0:

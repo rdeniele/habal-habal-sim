@@ -31,11 +31,24 @@ var style_points: int = 0
 var achievements: Array = []
 ## Food and drinks purchased for later use from the motorcycle's rear storage box.
 var motor_storage: Array[Dictionary] = []
+## What you carry on you.
+const BACKPACK_SIZE := 20
+var backpack: Array[Dictionary] = []
 ## Parts fitted to the bike you ride now (see config/upgrades.gd).
 var upgrades: Dictionary = {}
 ## Story milestone talks already heard, and rides finished before today.
 var story_seen: Array = []
 var total_rides: int = 0
+## Bikes you own that wait in your garage at home (not the one you ride).
+## Each: {"uid", "id", "color", "fuel" (-1 = full), "damage", "upgrades", "rider"}.
+## "rider" is empty for now; later a hired rider can take a garage bike out (fleet).
+var garage: Array[Dictionary] = []
+## The bike you ride has a uid too, so it keeps its identity when it goes into the garage.
+var current_bike_uid: int = 0
+var next_bike_uid: int = 1
+## Your starting house (the room inside): furniture layout and stored pieces (see Homes).
+var house_layout: Array = Homes.default_house_layout()
+var house_storage: Array = []        # furniture ids taken out of the room, to place again for free
 ## Your lot, house, furniture and garage (see config/homes.gd).
 var home: Dictionary = Homes.new_home()
 ## Adopted dogs and cats, waiting outside home: [{"kind": "cat", "seed": 123}]
@@ -80,6 +93,11 @@ func reset_new_game() -> void:
 	motor_fuel = -1.0
 	motor_damage = 0.0
 	missing_motors = []
+	garage = []
+	house_layout = Homes.default_house_layout()
+	house_storage = []
+	current_bike_uid = 0
+	next_bike_uid = 1
 	rental_out = false
 	reckless_count = 0
 	tickets = 0
@@ -90,6 +108,7 @@ func reset_new_game() -> void:
 	style_points = 0
 	achievements = []
 	motor_storage = []
+	backpack = []
 	upgrades = {}
 	home = Homes.new_home()
 	story_seen = []
@@ -130,6 +149,14 @@ func spend(amount: int) -> bool:
 		return false
 	add_money(-amount)
 	return true
+
+
+## A brand-new bike you own (stock parts, full tank). Gets the next uid.
+func new_bike(id: String, color: int) -> Dictionary:
+	var bike := {"uid": next_bike_uid, "id": id, "color": color, "fuel": -1.0, "damage": 0.0,
+		"upgrades": {}, "rider": ""}
+	next_bike_uid += 1
+	return bike
 
 
 func has_motor() -> bool:
@@ -192,8 +219,11 @@ func to_dict() -> Dictionary:
 		"current_motor_id": current_motor_id, "motor_color_index": motor_color_index,
 		"motor_mode": motor_mode, "rental_out": rental_out, "motor_fuel": motor_fuel, "motor_damage": motor_damage,
 		"missing_motors": missing_motors.duplicate(true),
+		"house_layout": house_layout.duplicate(true), "house_storage": house_storage.duplicate(),
+		"garage": garage.duplicate(true), "current_bike_uid": current_bike_uid, "next_bike_uid": next_bike_uid,
 		"respect": respect, "reckless_count": reckless_count, "tickets": tickets, "player_name": player_name, "player_female": player_female, "has_license": has_license,
 		"style_points": style_points, "achievements": achievements.duplicate(), "motor_storage": motor_storage.duplicate(true),
+		"backpack": backpack.duplicate(true),
 		"story_done": story_done, "ratings": ratings.duplicate(), "pets": pets.duplicate(true),
 		"regulars": regulars.duplicate(true),
 		"upgrades": upgrades.duplicate(),
@@ -216,12 +246,24 @@ func from_dict(d: Dictionary) -> void:
 	motor_fuel = float(d.get("motor_fuel", -1.0))
 	motor_damage = float(d.get("motor_damage", 0.0))
 	missing_motors = d.get("missing_motors", []).duplicate(true)
+	for b: Dictionary in d.get("garage", []):
+		garage.append(b.duplicate(true))
+	current_bike_uid = int(d.get("current_bike_uid", 0))
+	if d.has("house_layout"):
+		house_layout = []
+		for p: Dictionary in d["house_layout"]:
+			house_layout.append({"id": str(p["id"]), "x": float(p["x"]), "z": float(p["z"]), "r": int(p.get("r", 0))})
+	house_storage = d.get("house_storage", []).duplicate()
+	next_bike_uid = int(d.get("next_bike_uid", 1))
 	respect = int(d.get("respect", 0))
 	style_points = int(d.get("style_points", 0))
 	achievements = d.get("achievements", []).duplicate()
 	motor_storage.clear()
 	for item: Dictionary in d.get("motor_storage", []):
 		motor_storage.append(item.duplicate(true))
+	backpack.clear()
+	for item: Dictionary in d.get("backpack", []):
+		backpack.append(item.duplicate(true))
 	reckless_count = int(d.get("reckless_count", 0))
 	tickets = int(d.get("tickets", 0))
 	player_name = str(d.get("player_name", ""))

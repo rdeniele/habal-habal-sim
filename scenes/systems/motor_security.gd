@@ -44,7 +44,7 @@ func _safe_parking() -> bool:
 
 
 func _record(pos: Vector3, status: String) -> Dictionary:
-	return {"id": GameState.current_motor_id, "color": GameState.motor_color_index,
+	return {"uid": GameState.current_bike_uid, "id": GameState.current_motor_id, "color": GameState.motor_color_index,
 		"fuel": game.motor.fuel_liters, "damage": game.motor.damage, "upgrades": GameState.upgrades.duplicate(),
 		"x": pos.x, "z": pos.z, "heading": game.motor.heading, "status": status}
 
@@ -161,6 +161,7 @@ func try_recover() -> bool:
 	if game.motor.is_active and GameState.motor_mode == "own":
 		GameState.missing_motors.append(_record(game.motor.global_position, "Parked"))
 	GameState.current_motor_id = record["id"]
+	GameState.current_bike_uid = int(record.get("uid", 0))
 	GameState.motor_color_index = int(record["color"])
 	GameState.motor_mode = "own"
 	game.motor.setup(GameState.current_motor_id, GameState.motor_color_index)

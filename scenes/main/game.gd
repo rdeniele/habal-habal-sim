@@ -59,6 +59,8 @@ var home_system: Node
 var story_talks: Node
 var stunt_ramp: Node
 var mall_interior: MallInterior
+var interiors: Interiors           # walk-in rooms: your house, shops, the motor shop
+var house_editor: HouseEditor      # B inside your house: move, turn, store and buy furniture
 var _inside_mall := false
 var _mall_return_position := Vector3.ZERO
 
@@ -80,6 +82,7 @@ func _ready() -> void:
 	hud.shop.sell_pressed.connect(_on_shop_sell)
 	hud.shop.upgrade_pressed.connect(_on_shop_upgrade)
 	hud.shop.return_pressed.connect(_on_shop_return)
+	hud.bike_card.buy.connect(_buy_bike)
 	story.setup(self, world, player, motor, hud, cam, booking)
 	mall_interior = MallInterior.new()
 	mall_interior.position = Vector3(world.get_map_rect().end.x + 600.0, 0.0, world.get_map_rect().get_center().y)
@@ -132,6 +135,7 @@ func _ready() -> void:
 	pet_care.setup(self, animals)
 	combat.fight_lost.connect(_on_fight_lost)
 	traffic.player_hit.connect(_on_car_hit_player)
+	player.got_up.connect(_on_player_got_up)
 	hud.set_map_world(world)
 	motor.set_phone_screen(hud.mount_texture())
 	hud.phone_hit = func(at: Vector2) -> Variant: return motor.phone_screen_hit(cam.camera, at)
@@ -139,7 +143,7 @@ func _ready() -> void:
 	_hands = FpHands.new()
 	cam.camera.add_child(_hands)
 	var look := player.get_model().get_look()
-	_hands.build(look.get("skin", Color("#b97d4f")), look.get("top_color", Color("#2a9d8f")))
+	_hands.build(look.get("skin", Color("#b97d4f")), look.get("top_color", Color("#2a9d8f")), look)
 	_sfx = AudioStreamPlayer.new()
 	_sfx.bus = "SFX"
 	add_child(_sfx)
@@ -161,6 +165,15 @@ func _ready() -> void:
 	story_talks = load("res://scenes/systems/story_talks.gd").new()
 	story_talks.game = self
 	add_child(story_talks)
+	interiors = Interiors.new()
+	add_child(interiors)
+	interiors.setup(world, player, cam, hud)
+	interiors.action.connect(_on_room_action)
+	interiors.entered.connect(func(_p: Dictionary) -> void: traffic.enabled = false)
+	interiors.left.connect(func(_p: Dictionary) -> void: traffic.enabled = true)
+	house_editor = HouseEditor.new()
+	add_child(house_editor)
+	house_editor.setup(self)
 	stunt_ramp = load("res://scenes/systems/stunt_ramp.gd").new()
 	stunt_ramp.game = self
 	add_child(stunt_ramp)
@@ -196,7 +209,7 @@ func _physics_process(delta: float) -> void:
 		player.global_position = motor.global_position   # keep the player "with" the motor
 	# Freeze the player while a dialog / shop / license card is up.
 	var blocked := hud.dialog_box.is_open or hud.license_card.visible or hud.shop.visible \
-		or hud.refuel_menu.visible or hud.food_menu.visible or hud.home_menu.visible or hud.end_of_day.visible or _ending_day
+		or hud.refuel_menu.visible or hud.food_menu.visible or hud.home_menu.visible or hud.end_of_day.visible or _ending_day 		or house_editor.active
 	needs.paused = _ending_day or story.active
 	player.input_enabled = not blocked
 	motor.input_enabled = not blocked
@@ -206,8 +219,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if hud.dialog_box.is_open or hud.license_card.visible or hud.shop.visible \
+	if hud.dialog_box.is_open or hud.license_card.visible or hud.shop.visible or hud.bike_card.visible \
 			or hud.end_of_day.visible or hud.home_menu.visible or _ending_day:
+		return
+	if house_editor.handle_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if home_system.handle_input(event):
 		return
@@ -216,8 +232,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.is_action_pressed("option_%d" % (i + 1)):
 				hud.food_menu.choose(i)
 				return
-		if event.is_action_pressed("pause") or event.is_action_pressed("interact"):
+		if event.is_action_pressed("pause") or event.is_action_pressed("interact") or event.is_action_pressed("inventory"):
 			hud.food_menu.close_menu()
+		return
+	if event.is_action_pressed("inventory"):
+		_open_inventory()
 		return
 	# the big map (opened from the phone) closes with Esc
 	if hud.is_full_map_open() and event.is_action_pressed("pause"):
@@ -242,10 +261,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			pet_care.ride_with_held()
 		else:
 			_toggle_ride()
-	elif event.is_action_pressed("option_1") and pet_care.held != null:
-		pet_care.adopt()
-	elif event.is_action_pressed("option_2") and pet_care.held != null:
-		pet_care.put_down()
+	elif event.is_action_pressed("option_1") and pet_care.option_adopt():
+		pass
+	elif event.is_action_pressed("option_2") and pet_care.option_carry():
+		pass
+	elif event.is_action_pressed("option_3") and pet_care.option_feed():
+		pass
 	elif event.is_action_pressed("interact"):
 		_interact()
 	elif event.is_action_pressed("toggle_help"):
@@ -274,6 +295,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- Phone & mouse -----------------------------------------------------------
 
+## I: your backpack (and the motor box, when the motor is right there).
+func _open_inventory() -> void:
+	if hud.is_menu_open() or player.state == Player.State.KNOCKED_DOWN:
+		return
+	if player.state == Player.State.RIDING and absf(motor.speed) >= 0.5:
+		hud.show_toast("Stop first to open your backpack.", 2.0)
+		return
+	var reach := GameState.motor_available() and (player.state == Player.State.RIDING or _near_motor())
+	hud.food_menu.open_inventory(reach)
+	_refresh_mouse(true)
+
+
 ## Tab: open the phone with the mouse free (to click), or close it.
 func _toggle_phone() -> void:
 	var phone := hud.phone
@@ -287,7 +320,7 @@ func _toggle_phone() -> void:
 ## Free the mouse while a clickable menu is open, lock it when the menu closes.
 ## (Only changes the mouse when the menu state changes, so Esc can still free it.)
 func _refresh_mouse(force: bool = false) -> void:
-	var ui_open := hud.is_menu_open()
+	var ui_open := hud.is_menu_open() or (house_editor != null and house_editor.active)
 	cam.ui_open = ui_open
 	if force or ui_open != _last_ui_open:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if ui_open else Input.MOUSE_MODE_CAPTURED
@@ -345,6 +378,7 @@ func _on_motor_crashed(impact: float, wall_normal: Vector3) -> void:
 	motor.fall_over()
 	# Throw the rider away from the wall, a bit up in the air.
 	var from := motor.global_position + wall_normal * 1.2 + Vector3.UP * 0.9
+	_get_up_at_motor = true
 	player.knock_off(from, wall_normal * 3.0 + Vector3.UP * 3.5, impact, motor.get_forward() * impact)
 	cam.set_target(player, false)
 	if _roll_death():
@@ -353,14 +387,40 @@ func _on_motor_crashed(impact: float, wall_normal: Vector3) -> void:
 	hud.show_toast("Aray! Natumba ka! (You crashed)\nPress F near the motor to pick it up.", 3.5)
 
 
+var _get_up_at_motor := false
+
+
+## After a motor crash you get back up right beside the bike.
+func _on_player_got_up() -> void:
+	if not _get_up_at_motor:
+		return
+	_get_up_at_motor = false
+	if is_dead or not motor.is_active:
+		return
+	var side := motor.get_forward().cross(Vector3.UP)
+	for offset: Vector3 in [-side, side, -motor.get_forward() * 1.3, motor.get_forward() * 1.3]:
+		var spot := motor.global_position + offset * 1.1 + Vector3.UP * 0.1
+		if player.is_spot_free(spot):
+			hud.blink()
+			player.teleport(spot)
+			var to := motor.global_position - spot
+			player.face_yaw(atan2(-to.x, -to.z))
+			return
+
+
 ## A moving car ran into you (on foot or on the motor).
 func _on_car_hit_player(car: TrafficVehicle) -> void:
 	if is_dead or _ending_day or player.state == Player.State.KNOCKED_DOWN:
+		return
+	if car.speed < Tuning.RAGDOLL_CAR_SPEED:   # barely moving: a honk, not a crash
+		_play(Sfx.crash())
+		hud.show_toast("Hala, dahan-dahan! (A %s bumped you)" % car.kind, 2.0)
 		return
 	var push := car.forward() * car.speed
 	var impact := maxf(car.speed, 4.0)
 	car.crash(car.forward() * 0.5, 0.0, 3.0)
 	if player.state == Player.State.RIDING:
+		_get_up_at_motor = true
 		booking.on_crash(_roll_npc_death())
 		story.on_crash()
 		motor.set_ridden(false)
@@ -496,6 +556,9 @@ func _interact() -> void:
 	if home_system.inside:
 		home_system.try_interact()
 		return
+	if interiors.inside:
+		interiors.try_interact()
+		return
 	if story.try_interact():
 		return
 	if GameState.story_done and home_system.try_interact():
@@ -523,6 +586,8 @@ func _interact() -> void:
 	if _near_stall():
 		hud.food_menu.open_menu(_stall_name())
 		return
+	if interiors.try_interact():   # "Sulod": walk in through a door
+		return
 	var place := _nearest_place()
 	if place.is_empty():
 		return
@@ -542,6 +607,138 @@ func _interact() -> void:
 			_try_end_day()
 		_:
 			hud.show_toast("%s\nSarado pa. Abi-abi lang! (Opens later)" % place["name"], 3.0)
+
+
+## You used something inside a room (see Interiors / InteriorRoom).
+func _on_room_action(what: String) -> void:
+	if what == "sleep":
+		_try_end_day()
+	elif what.begins_with("buy:"):
+		hud.food_menu.open_menu(what.substr(4))
+	elif what == "motor_shop":
+		if story.active:
+			hud.show_toast("Finish what you're doing first.", 2.0)
+		else:
+			open_shop(false)
+	elif what.begins_with("bike:"):
+		_open_bike_card(what.substr(5))
+	elif what == "garage":
+		_open_garage()
+
+
+# --- Showroom & garage ---------------------------------------------------------
+
+## E at a bike in the showroom: its card, with a note on where it goes if you buy it.
+func _open_bike_card(id: String) -> void:
+	var note := "Iparada sa gwa sang tindahan. (It will be parked outside the shop.)"
+	if GameState.motor_mode == "own" and motor.is_active:
+		note = "Ipadala sa imo garahe sa balay. (It goes to your garage at home.)"
+	elif GameState.motor_mode == "rent" and GameState.rental_out:
+		note = "Ibalik anay ang rentahan sa counter. (Return the rented bike at the counter first.)"
+	hud.bike_card.open_card(id, GameState.money, note)
+
+
+## Bakal on the bike card. Your first bike is parked outside the shop to ride; if you
+## already ride your own, the new one waits in your garage at home.
+func _buy_bike(id: String, color: int) -> void:
+	var info := Motors.get_motor(id)
+	if booking.is_busy():
+		hud.show_toast("Tapusa anay ang imo biyahe. (Finish your trip first!)", 2.5)
+		return
+	if story.active:
+		hud.show_toast("Finish what you're doing first.", 2.0)
+		return
+	if GameState.motor_mode == "rent" and GameState.rental_out:
+		hud.show_toast("Ibalik anay ang rentahan sa counter. (Return the rented bike first.)", 3.0)
+		return
+	if int(info["price"]) > GameState.money:
+		_play(Sfx.error())
+		hud.show_toast("Kulang ang kwarta! (Not enough money)", 2.5)
+		return
+	hud.bike_card.close_card()
+	if GameState.motor_mode == "own" and motor.is_active:
+		GameState.add_money(-int(info["price"]))
+		GameState.garage.append(GameState.new_bike(id, color))
+		_play(Sfx.cash())
+		hud.show_toast("Nabakal mo ang %s! Ara na sa imo garahe sa balay.\n(Pick it at the key rack inside your house.)" % info["name"], 5.0)
+		shop_purchased.emit()
+	else:
+		_on_shop_purchase(id, color, "buy")
+
+
+## E at the key rack at home: choose which of your bikes to ride.
+func _open_garage() -> void:
+	if GameState.garage.is_empty():
+		hud.show_toast("Wala pa sang motor sa garahe. (Your garage is empty: buy bikes at the Motor Shop.)", 3.5)
+		return
+	if GameState.motor_mode == "rent" and GameState.rental_out:
+		hud.show_toast("Ibalik anay ang rentahan. (Return the rented bike first.)", 3.0)
+		return
+	if GameState.motor_mode == "own" and motor.is_active and not _motor_at_home():
+		hud.show_toast("Iparada anay ang imo motor sa balay. (Park the bike you ride at home first.)", 3.5)
+		return
+	var riding_now := motor.get_display_name() if GameState.motor_mode == "own" and motor.is_active else "wala (none)"
+	var page := 0
+	var per_page := 4
+	while true:
+		var options: Array = []
+		var first := page * per_page
+		var last := mini(first + per_page, GameState.garage.size())
+		for i in range(first, last):
+			var b: Dictionary = GameState.garage[i]
+			var extra := "" if float(b.get("damage", 0.0)) < 1.0 else "  · guba %d%%" % int(b["damage"])
+			options.append("%s%s" % [Motors.get_motor(str(b["id"]))["name"], extra])
+		var more := GameState.garage.size() > per_page
+		if more:
+			options.append("Sunod  (Next)")
+		options.append("Balik  (Back)")
+		var pick: int = await hud.dialog_box.choose("Garahe",
+			"Ginasakyan mo subong: %s.\nPili sang motor nga sakyan. (Pick the bike to ride.)" % riding_now, options)
+		if pick >= 0 and pick < last - first:
+			_ride_garage_bike(first + pick)
+			return
+		if more and pick == last - first:
+			page = (page + 1) % ceili(GameState.garage.size() / float(per_page))
+			continue
+		return
+
+
+## Swap: the bike you ride goes into the garage, the chosen one waits outside your house.
+func _ride_garage_bike(index: int) -> void:
+	var rec: Dictionary = GameState.garage[index]
+	GameState.garage.remove_at(index)
+	if GameState.motor_mode == "own" and motor.is_active:
+		if GameState.current_bike_uid == 0:   # a bike from before bikes had ids
+			GameState.current_bike_uid = int(GameState.new_bike(GameState.current_motor_id, 0)["uid"])
+		GameState.garage.append({"uid": GameState.current_bike_uid, "id": GameState.current_motor_id,
+			"color": GameState.motor_color_index, "fuel": motor.fuel_liters, "damage": motor.damage,
+			"upgrades": GameState.upgrades.duplicate(), "rider": ""})
+	GameState.motor_mode = "own"
+	GameState.rental_out = false
+	GameState.current_bike_uid = int(rec.get("uid", 0))
+	GameState.current_motor_id = str(rec["id"])
+	GameState.motor_color_index = int(rec.get("color", 0))
+	GameState.upgrades = {}
+	var parts: Dictionary = rec.get("upgrades", {})
+	for key: String in parts:
+		GameState.upgrades[key] = int(parts[key])
+	motor.setup(GameState.current_motor_id, GameState.motor_color_index)
+	motor.apply_upgrades(GameState.upgrades)
+	var fuel := float(rec.get("fuel", -1.0))
+	motor.fuel_liters = motor.get_tank_liters() if fuel < 0.0 else minf(fuel, motor.get_tank_liters())
+	motor.damage = float(rec.get("damage", 0.0))
+	motor.set_active(true)
+	var spawn := world.get_spawn()
+	motor.place(spawn["motor_pos"], spawn["motor_heading"])
+	motor_security.selected = -2
+	_sync_motor_to_state()
+	_play(Sfx.cash())
+	hud.show_toast("Ang %s ara na sa gwa sang balay. Sakay na! (It's waiting outside, press F to ride.)" % motor.get_display_name(), 4.5)
+
+
+## Inside a room or the mall (no rain, no traffic, no city bounds).
+func is_indoors() -> bool:
+	return _inside_mall or (interiors != null and interiors.inside)
 
 
 func _enter_mall() -> void:
@@ -615,6 +812,7 @@ func _on_shop_purchase(motor_id: String, color_index: int, mode: String) -> void
 	GameState.upgrades = {}   # a new or rented bike is stock; old parts stay with the old one
 	GameState.motor_mode = "own" if mode == "buy" else "rent"
 	GameState.rental_out = mode == "rent"
+	GameState.current_bike_uid = int(GameState.new_bike(motor_id, color_index)["uid"]) if mode == "buy" else 0
 	GameState.current_motor_id = motor_id
 	GameState.motor_color_index = color_index
 	if player.state == Player.State.RIDING:
@@ -794,6 +992,8 @@ func _end_day(passed_out: bool) -> void:
 	if player.state == Player.State.RIDING:
 		_dismount()
 	await hud.fade_out(0.7)
+	house_editor.stop()
+	interiors.leave_now()
 
 	var notes: Array[String] = []
 	if passed_out:
@@ -883,7 +1083,7 @@ func _stream_and_bounds(delta: float) -> void:
 		return
 	_bounds_timer = BOUNDS_CHECK
 	var here := _current_pos()
-	if TrainingGround.contains(here) or _inside_mall or home_system.inside:
+	if TrainingGround.contains(here) or is_indoors() or home_system.inside:
 		return   # the driving school's training ground is outside the city on purpose
 	if world.is_in_bounds(here):
 		_last_valid = here
@@ -932,28 +1132,35 @@ func _stall_name() -> String:
 
 
 func _on_food_chosen(item: Dictionary) -> void:
+	if bool(item.get("_open_phone", false)):
+		hud.phone.open(true)
+		_refresh_mouse(true)
+		return
 	if bool(item.get("_storage_use", false)):
 		var stored: Dictionary = item.get("item", {})
 		if stored.is_empty():
 			return
 		needs.consume(stored)
-		hud.show_toast("You used %s from the motorcycle storage." % str(stored.get("name", "supplies")), 2.0)
+		var from := "the motorcycle box" if item.get("from", "box") == "box" else "your backpack"
+		hud.show_toast("You used %s from %s." % [str(stored.get("name", "supplies")), from], 2.0)
 		return
 	var price := int(item["price"])
 	if not GameState.spend(price):
 		_play(Sfx.error())
 		return
 	GameState.today["food"] = int(GameState.today.get("food", 0)) + price
-	var owns := GameState.motor_available()
-	var has_motor := owns and GameState.motor_storage.size() < Upgrades.storage_capacity()
-	if has_motor:
+	# into your backpack; if that's full, the motor box; if both are full, you have it now
+	var where := ""
+	if GameState.backpack.size() < GameState.BACKPACK_SIZE:
+		GameState.backpack.append(item.duplicate(true))
+		where = "your backpack  (I to open)"
+	elif GameState.motor_available() and GameState.motor_storage.size() < Upgrades.storage_capacity():
 		GameState.motor_storage.append(item.duplicate(true))
+		where = "your motorcycle box"
 	else:
 		needs.consume(item)
 	_play(Sfx.tones([660.0, 880.0], 0.07))
-	var result := "Stored %s in your motorcycle box" % item["name"] if has_motor else "Used %s" % item["name"]
-	if owns and not has_motor:
-		result += " (box full)"
+	var result := "%s is in %s" % [item["name"], where] if where != "" else "Used %s (no room to keep it)" % item["name"]
 	hud.show_toast("%s  -%s" % [result, Economy.format_peso(price)], 2.0)
 
 
@@ -979,7 +1186,7 @@ func _on_hit_person(person: Node, impact: float) -> void:
 	var lethal := impact >= 4.0 and _roll_npc_death()   # a slow bump never kills
 	ped.knock(impact, motor.get_forward() * motor.speed, lethal)
 	booking.on_hit_person()
-	if impact >= 4.0 and randf() < 0.5 and player.state == Player.State.RIDING:
+	if impact >= Tuning.RAGDOLL_CRASH_SPEED and player.state == Player.State.RIDING:
 		_rider_fall_from_impact(impact)
 	if lethal:
 		hud.show_toast("They didn't make it... Criminal offense reported.", 4.0)
@@ -997,6 +1204,7 @@ func _on_animal_hit(animal: Animal, impact: float) -> void:
 
 
 func _rider_fall_from_impact(impact: float) -> void:
+	_get_up_at_motor = true
 	booking.on_crash(_roll_npc_death())
 	story.on_crash()
 	motor.set_ridden(false)
@@ -1213,6 +1421,9 @@ func _quit_to_menu() -> void:
 # --- Respawn & HUD -----------------------------------------------------------
 
 func respawn_at_home() -> void:
+	if interiors != null:
+		house_editor.stop()
+		interiors.leave_now()
 	var spawn := world.get_spawn()
 	world.update_streaming(spawn["player_pos"], true)
 	_last_valid = spawn["player_pos"]
@@ -1228,6 +1439,9 @@ func respawn_at_home() -> void:
 
 func _update_prompt() -> void:
 	var text := ""
+	if player.state == Player.State.KNOCKED_DOWN:
+		hud.set_prompt("[Space]  Bangon (Get up)" if player.can_skip_knockdown() and not is_dead else "")
+		return
 	if _inside_mall:
 		var exit_pos := mall_interior.to_global(mall_interior.exit_point)
 		var checkout_pos := mall_interior.to_global(mall_interior.checkout_point)
@@ -1243,6 +1457,15 @@ func _update_prompt() -> void:
 		return
 	if hud.refuel_menu.visible or hud.food_menu.visible or hud.dialog_box.is_open or hud.shop.visible or hud.license_card.visible or hud.home_menu.visible:
 		hud.set_prompt("")
+		return
+	if house_editor.active:
+		hud.set_prompt(house_editor.help_text())
+		return
+	if interiors.inside or interiors.busy:
+		var room_text := interiors.prompt()
+		if room_text == "" and house_editor.can_start():
+			room_text = "[B]  Usba ang balay  (Edit your house)"
+		hud.set_prompt(room_text)
 		return
 	if home_system.inside or (GameState.story_done and home_system.near_sign()):
 		hud.set_prompt(home_system.prompt())
@@ -1267,12 +1490,12 @@ func _update_prompt() -> void:
 	else:
 		match player.state:
 			Player.State.ON_FOOT:
-				if GameState.story_done and _player_at_home() and not _near_motor():
-					text = "[E]  Matulog  (End the day)"
-				elif _near_stall():
+				if _near_stall():
 					text = "[E]  %s  (food & drinks)" % _stall_name()
 				elif _near_motor():
 					text = "[F]  Sakay sa motor  (Get on)"
+				elif interiors.prompt() != "":
+					text = interiors.prompt()
 				else:
 					var place := _nearest_place()
 					if not place.is_empty():
@@ -1289,19 +1512,24 @@ func _update_prompt() -> void:
 
 func _update_hud() -> void:
 	var riding := player.state == Player.State.RIDING
-	hud.set_money(GameState.money)
 	hud.set_clock(GameState.day, GameState.get_time_string())
 	hud.set_light_ahead(traffic.upcoming_light(motor.global_position, motor.get_forward()) if riding else {})
 	hud.set_pull_over(police.pull_over_time())
 	var pose := combat.player_pose()
 	_hands.update_pose(cam.is_first_person() and player.state == Player.State.ON_FOOT and not _ending_day and not hud.phone.is_open,
-		combat.is_in_combat(), pose["punch_t"], pose["right"], pose["blocking"], get_physics_process_delta_time())
+		combat.is_in_combat(), pose["punch_t"], pose["right"], pose["blocking"], get_physics_process_delta_time(), pose["hook"])
+	var petted := pet_care.petting()
+	cam.pet = petted if cam.is_first_person() else null
 	if cam.is_first_person() and pet_care.stroking() > 0.0:
-		_hands.stroke(pet_care.stroking())
+		if petted != null:
+			_hands.stroke_at(cam.camera.to_local(petted.head_point()), pet_care.stroking(), petted.kind == "cat")
+		else:
+			_hands.stroke(pet_care.stroking())
 	var on_foot := player.state == Player.State.ON_FOOT
 	player.phone_out = on_foot and hud.phone.is_open
 	hud.set_phone_pose(player.state == Player.State.RIDING,
-		player.state != Player.State.KNOCKED_DOWN and not _ending_day)
+		player.state != Player.State.KNOCKED_DOWN and not _ending_day,
+		cam.is_first_person())
 	var mounted := riding and motor.is_active
 	hud.set_mounted_phone(mounted)
 	motor.set_phone_in_holder(mounted)   # on foot the phone is with you, the holder is empty

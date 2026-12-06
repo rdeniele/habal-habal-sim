@@ -5,31 +5,27 @@ extends ColorRect
 signal chosen(action: String)
 
 var _title: Label
+var _icon: TextureRect
 var _subtitle: Label
 var _rows: VBoxContainer
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color(0, 0, 0, 0.5)
+	UiStyle.blur_behind(self)
 	visible = false
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(640, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("#2b3644")
-	sb.set_corner_radius_all(18)
-	sb.set_content_margin_all(20)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", UiStyle.box(UiStyle.PANEL, 16, 20, UiStyle.LINE, 1))
 	center.add_child(panel)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
-	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 24)
-	col.add_child(_title)
+	_title = UiStyle.title_tab(col, "house-line", "")
+	_icon = _title.get_parent().get_child(0)
 	_subtitle = Label.new()
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_subtitle)
@@ -40,16 +36,14 @@ func _ready() -> void:
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_rows)
-	var close := Button.new()
-	close.text = "Close  [Esc]"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(close_menu)
-	col.add_child(close)
+	UiStyle.button(col, "Close  [Esc]", false, "x").pressed.connect(close_menu)
 
 
 ## rows: [{"text": String, "action": String ("" = just a line), "enabled": bool}]
+## Rows about furniture ("order:id", "place:id") get a picture of it.
 func open_menu(title: String, subtitle: String, rows: Array) -> void:
 	_title.text = title
+	_icon.texture = load("res://assets/ui/icons/%s.svg" % ("armchair" if title == "Furniture" else "house-line"))
 	_subtitle.text = subtitle
 	for c in _rows.get_children():
 		_rows.remove_child(c)
@@ -63,8 +57,16 @@ func open_menu(title: String, subtitle: String, rows: Array) -> void:
 			continue
 		var b := Button.new()
 		b.text = str(row["text"])
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.y = 34
+		UiStyle.style_button(b)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var parts := action.split(":")
+		if parts[0] in ["order", "place", "hplace", "hbuy"]:
+			b.custom_minimum_size.y = 62
+			b.text = "                    " + b.text   # room for the picture
+			var picture := ModelThumb.make("furniture:" + parts[1], Vector2(70, 54))
+			picture.position = Vector2(6, 4)
+			picture.size = Vector2(70, 54)
+			b.add_child(picture)
 		b.disabled = not bool(row.get("enabled", true))
 		b.pressed.connect(func() -> void: chosen.emit(action))
 		_rows.add_child(b)

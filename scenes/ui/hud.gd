@@ -2,7 +2,7 @@ class_name HUD
 extends CanvasLayer
 ## On-screen info: wallet, day/time, health, prompts, toasts, help.
 ## Built in code so it's easy to read. Layout:
-##   top-left: wallet + day/time        top-right: controls help (F1)
+##   top-left: day/time (money is only in the inventory)        top-right: controls help (F1)
 ##   top-center: GPS arrow to pickup/drop-off
 ##   center:   toast messages          right: Sakay phone (slides in)
 ##   bottom:   passenger speech, interaction prompt, health (left), riding warnings (right). Speed and fuel are on the motor itself.
@@ -18,11 +18,14 @@ On foot
   E  feed a stray, pet it, then carry it
   1  adopt    2  put down
   Mouse  look     F  get on motor
-  E  interact
+  E  interact     I  inventory
+  Space  jump
+  B  edit your house (inside it)
 On motor
   W  gas          S  brake / reverse
   A / D  steer    Space  handbrake
   H  horn         F  get off (when stopped)
+  Q  hop
   E  refuel (stop at a gas pump)
 Sakay app
   1 / 2  reply to a passenger
@@ -42,7 +45,6 @@ Gamepad
   LS move/steer  RT gas  LT brake
   Y get on/off   A interact  RB handbrake"""
 
-var _money_label: Label
 var _clock_label: Label
 var _toast_label: Label
 var _prompt_label: Label
@@ -108,6 +110,7 @@ var refuel_menu: RefuelMenu
 var dialog_box: DialogBox
 var license_card: LicenseCard
 var shop: MotorShopUI
+var bike_card: BikeCard
 var home_menu: HomeMenu
 var end_of_day: EndOfDayScreen
 var pause_menu: PauseMenu
@@ -149,7 +152,6 @@ func _ready() -> void:
 	wallet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var wallet_box := VBoxContainer.new()
 	wallet.add_child(wallet_box)
-	_money_label = _label(wallet_box, "₱0", 30, MONEY_COLOR)
 	_clock_label = _label(wallet_box, "Day 1 · 7:00 AM", 18, Color.WHITE)
 	# Objective (story / tutorial steps)
 	_objective_panel = _panel(left_col)
@@ -355,6 +357,8 @@ func _ready() -> void:
 	map_center.add_child(full_map)
 	shop = MotorShopUI.new()
 	add_child(shop)
+	bike_card = BikeCard.new()
+	add_child(bike_card)
 	home_menu = HomeMenu.new()
 	add_child(home_menu)
 	dialog_box = DialogBox.new()
@@ -410,12 +414,6 @@ func _process(delta: float) -> void:
 
 
 # --- Public API (called by the game) -----------------------------------------
-
-func set_money(amount: int) -> void:
-	_money_label.text = Economy.format_peso(amount)
-	# Negative = you owe money (fines): shown in red until you work it off.
-	_money_label.add_theme_color_override("font_color", Color("#ff5d6c") if amount < 0 else MONEY_COLOR)
-
 
 func set_clock(day: int, time_text: String) -> void:
 	_clock_label.text = "Day %d · %s" % [day, time_text]
@@ -519,9 +517,15 @@ func show_caption(text: String) -> void:
 	await tw.finished
 
 
+## A quick dip to black, to hide a jump in position.
+func blink() -> void:
+	_fade.color.a = 1.0
+	create_tween().tween_property(_fade, "color:a", 0.0, 0.35)
+
+
 ## True when any clickable/blocking UI is open.
 func is_menu_open() -> bool:
-	return dialog_box.is_open or license_card.visible or shop.visible or home_menu.visible or refuel_menu.visible or food_menu.visible \
+	return dialog_box.is_open or license_card.visible or shop.visible or bike_card.visible or home_menu.visible or refuel_menu.visible or food_menu.visible \
 		or end_of_day.visible or pause_menu.visible or (phone.is_open and phone.has_mouse) or _full_map_layer.visible
 
 
@@ -592,11 +596,12 @@ func update_needs(health: float, food: float, water: float, energy: float, resti
 ## What the mounted phone shows (drawn off screen, then put on the 3D phone).
 ## How the phone is shown: held in your hand on foot, or in the motor's holder while riding
 ## (then it's drawn on the holder itself, never as a pop-up on your screen).
-func set_phone_pose(riding: bool, shown: bool) -> void:
+func set_phone_pose(riding: bool, shown: bool, first_person: bool = true) -> void:
 	phone.set_docked(riding, _mount_view, self, _hand_back.get_index() + 1)
 	if not riding:
-		phone.set_side_gap(150.0)   # room for the thumb
-	var on := not riding and shown and phone.is_open
+		phone.set_side_gap(150.0 if first_person else 24.0)   # room for the thumb
+	# In third person you see your character holding it, so the screen shows just the phone.
+	var on := first_person and not riding and shown and phone.is_open
 	for hand: PhoneHand in [_hand_back, _hand_front]:
 		hand.visible = on
 		if on:   # it follows the phone as it slides in

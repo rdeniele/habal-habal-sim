@@ -28,6 +28,8 @@ var _lane_start := Vector3.ZERO
 var _lane_direction := Vector3.FORWARD
 var heading := 0.0
 var stopped_for_rage := false
+var abandoned := false         # the rider ran away from a fight
+var _body_mesh: MeshInstance3D
 var honk_cooldown := 0.0
 var careless := false          # ~1 in 10 drivers don't watch crossing traffic (crashes happen)
 var runs_red_lights := false   # rare rule-breakers can be ticketed by an enforcer
@@ -52,7 +54,8 @@ func setup(p_traffic: Traffic, rng: RandomNumberGenerator, a: int, b: int, fract
 	var size: Vector3 = v["size"]
 	box = size
 	length = size.z
-	add_child(v["node"])
+	_body_mesh = v["node"]
+	add_child(_body_mesh)
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -83,6 +86,18 @@ func _start_segment(a: int, b: int, frac: float = 0.0) -> void:
 	_place()
 
 
+## How the person riding this looks ({} for cars: you can't see their drivers).
+func rider_look() -> Dictionary:
+	return _body_mesh.get_meta("rider_look", {}) if _body_mesh != null else {}
+
+
+## Show or hide the rider (they get off to fight, and get back on).
+func set_rider(on: bool) -> void:
+	if _body_mesh == null or not _body_mesh.has_meta("bare_mesh"):
+		return
+	_body_mesh.mesh = _body_mesh.get_meta("full_mesh" if on else "bare_mesh")
+
+
 func forward() -> Vector3:
 	return Vector3(-sin(heading), 0, -cos(heading))
 
@@ -99,7 +114,7 @@ func _physics_process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, BRAKE * delta)
 		_place()
 		return
-	var desired := 0.0 if stopped_for_rage else _desired_speed()
+	var desired := 0.0 if stopped_for_rage or abandoned else _desired_speed()
 	var rate := ACCEL if desired > speed else BRAKE
 	var before := speed
 	speed = move_toward(speed, desired, rate * delta)

@@ -95,7 +95,11 @@ func _run() -> void:
 	await _wait(0.3)
 	_shot("fb_04_food_menu")
 	hud.food_menu.choose(0)   # mineral water
-	_check(GameState.thirst > 70.0 and money - GameState.money == 20, "drank water (+thirst, -₱20)")
+	_check(GameState.backpack.size() == 1 and money - GameState.money == 20, "bought water into the backpack (-₱20)")
+	hud.food_menu.close_menu()
+	hud.food_menu.open_inventory(false)
+	hud.food_menu.choose(0)
+	_check(GameState.thirst > 70.0 and GameState.backpack.is_empty(), "drank water from the backpack (+thirst)")
 	hud.food_menu.close_menu()
 
 	# --- Resting + fainting -------------------------------------------------------

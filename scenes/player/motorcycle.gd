@@ -17,7 +17,6 @@ const HANDBRAKE_DECEL := 9.0
 const ROLL_DRAG := 1.6           # slowdown when you let go of the gas
 const REVERSE_MAX := 2.5         # m/s, slow "walking it backwards" reverse
 const BASE_TURN_RATE := 1.9      # radians/second at handling 1.0
-const CRASH_SPEED := 8.5         # m/s (~30 km/h) head-on hit that throws you off
 const MAX_LEAN := 0.5            # radians (~29 degrees)
 const WHEEL_RADIUS := 0.27
 const MODEL_PATH := "res://assets/vehicles/scooter.glb"
@@ -41,6 +40,14 @@ var speed_cap := INF      # m/s: flood, roadworks, crowds (set by CityDay)
 var grip := 1.0           # below 1.0 = wet road: weaker brakes and steering
 var is_fallen := false
 var _stunt_airborne := false
+var _off_ground := 0.0      # seconds since the wheels touched
+var _hop_wait := 0.0
+var _fall_speed := 0.0
+var _squash := 0.0          # suspension: negative = pushed down
+var _squash_speed := 0.0
+var _rider_lean := 0.0
+var _air_pitch := 0.0
+var _gas_held := false      # gas/brake still held from takeoff (that doesn't flip you)
 var throttle_input := 0.0
 var steer_input := 0.0
 var last_accel := 0.0     # m/s^2 this frame (negative = braking), for passenger comfort
@@ -252,6 +259,14 @@ func place(pos: Vector3, new_heading: float) -> void:
 	velocity = Vector3.ZERO
 	_stunt_airborne = false
 	is_fallen = false
+	_off_ground = 0.0
+	_squash = 0.0
+	_squash_speed = 0.0
+	_rider_lean = 0.0
+	_air_pitch = 0.0
+	if _lean_pivot != null:
+		_lean_pivot.rotation.x = 0.0
+		_lean_pivot.position = Vector3.ZERO
 	reset_physics_interpolation()
 
 
@@ -306,9 +321,8 @@ func _build_mirrors() -> void:
 		cam.cull_mask = 0xFFFFF & ~LAYER_FP_BODY   # mirrors see the whole you, not the headless one
 		sv.add_child(cam)
 		var glass := MeshInstance3D.new()
-		var quad := QuadMesh.new()
-		quad.size = Vector2(0.13, 0.085)
-		glass.mesh = quad
+		# the same rounded outline as the mirror housing on this model
+		glass.mesh = _rounded_face(0.072, 0.046, 2.2 if _model_path == CLASSIC_PATH else 2.4)
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.albedo_texture = sv.get_texture()
@@ -317,6 +331,30 @@ func _build_mirrors() -> void:
 		glass.material_override = mat
 		spot.add_child(glass)   # quad faces +Z = toward the rider
 		_mirrors.append({"viewport": sv, "camera": cam, "glass": glass, "side": side})
+
+
+## A flat rounded shape facing +Z (a superellipse, like the Blender parts: higher `n` is
+## squarer, 2 is a circle / oval), with the picture stretched across it.
+static func _rounded_face(half_w: float, half_h: float, n: float) -> ArrayMesh:
+	var verts := PackedVector3Array([Vector3.ZERO])
+	var uvs := PackedVector2Array([Vector2(0.5, 0.5)])
+	var index := PackedInt32Array()
+	const SIDES := 28
+	for i in SIDES:
+		var a := TAU * i / SIDES
+		var x := signf(cos(a)) * pow(absf(cos(a)), 2.0 / n)
+		var y := signf(sin(a)) * pow(absf(sin(a)), 2.0 / n)
+		verts.append(Vector3(x * half_w, y * half_h, 0))
+		uvs.append(Vector2(0.5 + x * 0.5, 0.5 - y * 0.5))
+		index.append_array([0, 1 + (i + 1) % SIDES, 1 + i])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func _update_mirrors(delta: float) -> void:
@@ -471,10 +509,14 @@ func _physics_process(delta: float) -> void:
 	var turn_rate: float = BASE_TURN_RATE * float(stats["handling"]) * low_speed_factor * high_speed_factor * lerpf(1.0, grip, 0.5)
 	if handbrake:
 		turn_rate *= 1.6
+	if is_airborne():
+		turn_rate *= Tuning.BIKE_AIR_STEER
 	heading += steer * turn_rate * signf(speed) * delta
 	rotation = Vector3(0, heading, 0)
 
 	var forward := get_forward()
+	if is_ridden and input_enabled and Input.is_action_just_pressed("bike_hop"):
+		hop()
 	if is_on_floor() and not _stunt_airborne:
 		velocity.y = 0.0
 	else:
@@ -487,12 +529,79 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if is_on_floor() and _stunt_airborne and velocity.y <= 0.0:
 		_stunt_airborne = false
+	_update_air(delta, throttle - brake)
 	_handle_collisions(forward, pre_speed)
 
 	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	_use_fuel(moved)
 	_update_visuals(delta, steer, top)
 	_update_dashboard()
+
+
+## A little jump. Returns false if the motor can't hop right now.
+func hop() -> bool:
+	if not is_ridden or is_fallen or is_airborne() or _hop_wait > 0.0 or not is_on_floor():
+		return false
+	if passenger != null and not Tuning.BIKE_HOP_WITH_PASSENGER:
+		return false
+	_stunt_airborne = true
+	velocity.y = Tuning.BIKE_HOP_SPEED
+	_squash_speed = 0.6   # the suspension springs up
+	return true
+
+
+func is_airborne() -> bool:
+	return _stunt_airborne or _off_ground > 0.12
+
+
+## Tilting in the air, and the squash + lean when the wheels come down.
+func _update_air(delta: float, pitch_input: float) -> void:
+	_hop_wait = maxf(0.0, _hop_wait - delta)
+	if is_on_floor() and velocity.y <= 0.1:
+		var crash := is_ridden and _off_ground > 0.15 and (_fall_speed > Tuning.RAGDOLL_LAND_SPEED \
+			or absf(wrapf(_air_pitch, -PI, PI)) > Tuning.RAGDOLL_LAND_TILT)
+		if crash:   # landed badly: thrown off
+			var hit := clampf(maxf(_fall_speed, absf(speed)), 4.0, 12.0)
+			_air_pitch = 0.0
+			_off_ground = 0.0
+			_fall_speed = 0.0
+			take_damage(hit * 1.5)
+			speed *= 0.3
+			_crash_cooldown = 1.0
+			crashed.emit(hit, get_forward().cross(Vector3.UP))
+		elif _off_ground > 0.15:   # a real landing, not a small bump
+			_squash_speed = -_fall_speed * Tuning.BIKE_SQUASH * 14.0
+			_rider_lean = minf(0.55, _fall_speed * Tuning.BIKE_LAND_LEAN)
+			_hop_wait = Tuning.BIKE_HOP_COOLDOWN
+		_off_ground = 0.0
+		_fall_speed = 0.0
+		_air_pitch = lerpf(wrapf(_air_pitch, -PI, PI), 0.0, 1.0 - exp(-12.0 * delta))
+		_gas_held = pitch_input != 0.0
+	else:
+		_off_ground += delta
+		_fall_speed = maxf(_fall_speed, -velocity.y)
+		if pitch_input == 0.0:
+			_gas_held = false
+		if is_airborne():
+			if _off_ground > Tuning.BIKE_FLIP_AFTER and pitch_input != 0.0 and not _gas_held:
+				_air_pitch += pitch_input * Tuning.BIKE_FLIP_RATE * delta   # keep turning: flips
+			else:
+				var tilt := clampf(velocity.y * Tuning.BIKE_AIR_TILT, -0.28, 0.28) + pitch_input * Tuning.BIKE_AIR_CONTROL
+				# after a flip, settle toward the nearest full turn
+				var turns := roundf(_air_pitch / TAU) * TAU
+				if absf(_air_pitch - turns) < Tuning.RAGDOLL_LAND_TILT:
+					_air_pitch = lerpf(_air_pitch, turns + tilt, 1.0 - exp(-8.0 * delta))
+	_lean_pivot.rotation.x = _air_pitch
+	# a springy suspension
+	_squash_speed += (-_squash * 220.0 - _squash_speed * 16.0) * delta
+	_squash = clampf(_squash + _squash_speed * delta, -0.16, 0.08)
+	# turn about the middle of the bike, not the ground, so a flip looks right
+	var middle := Vector3(0, 0.55, 0)
+	_lean_pivot.position = middle - Basis(Vector3.RIGHT, _air_pitch) * middle + Vector3(0, _squash, 0)
+	_rider_lean = move_toward(_rider_lean, 0.0, delta * 1.1)
+	for rider: CharacterModel in [_rider, _mirror_rider]:
+		if rider != null:
+			rider.ride_lean(_rider_lean)
 
 
 ## Give the rider a controlled upward impulse when they clear a stunt ramp.
@@ -518,7 +627,7 @@ func _handle_collisions(forward: Vector3, pre_speed: float) -> void:
 		elif other is TrafficVehicle and is_ridden and impact > 1.0:
 			hit_vehicle.emit(other)
 		speed *= clampf(1.0 - head_on * 1.2, 0.0, 1.0)
-		if is_ridden and impact >= CRASH_SPEED and _crash_cooldown <= 0.0:
+		if is_ridden and impact >= Tuning.RAGDOLL_CRASH_SPEED and _crash_cooldown <= 0.0:
 			_crash_cooldown = 1.0
 			take_damage(impact * 1.5)
 			crashed.emit(impact, Vector3(n.x, 0.0, n.z).normalized())
@@ -639,19 +748,34 @@ var _dash_bars: Array[MeshInstance3D] = []
 var _dash_bar_mats: Array[StandardMaterial3D] = []   # [off, normal, low]
 
 
-## A small lit cluster on the handlebar (it turns with the bars), tilted toward your eyes.
+## The lit screen sits in the model's own dashboard and takes its shape: the rounded panel
+## on the scooter, the round speedometer on the classic. It turns with the bars.
 func _build_dashboard() -> void:
 	var dash := Node3D.new()
 	dash.name = "Dashboard"
 	_fork.add_child(dash)
-	# where the speedometer is on each model (see tools/blender/make_*.py)
-	var spot := Vector3(0, 1.15, -0.455) if _model_path == CLASSIC_PATH else Vector3(0, 1.128, -0.385)
-	var tilted := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-48.0)), spot)
+	var classic := _model_path == CLASSIC_PATH
+	# where the dashboard is on each model, and how it faces (see tools/blender/make_*.py)
+	var spot := Vector3(0, 1.099, -0.4687) if classic else Vector3(0, 1.0815, -0.377)
+	var tilted := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-110.8 if classic else -58.0)), spot)
 	dash.transform = _rel_to(_fork, _lean_pivot).affine_inverse() * tilted
-	LowPoly.box(dash, Vector3(0.23, 0.13, 0.014), Color("#17191d"), Vector3(0, 0, -0.009))
-	_dash_speed = _dash_text(dash, 120, Vector3(-0.025, 0.017, 0), Color("#e8fbff"))
-	_dash_text(dash, 30, Vector3(0.075, 0.003, 0), Color("#8fb8c4")).text = "km/h"
-	_dash_fuel = _dash_text(dash, 28, Vector3(0, -0.049, 0), Color("#e8fbff"))
+	var screen := MeshInstance3D.new()
+	screen.mesh = _rounded_face(0.041, 0.041, 2.0) if classic else _rounded_face(0.077, 0.041, 5.0)
+	var back := StandardMaterial3D.new()
+	back.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	back.albedo_color = Color("#17191d")
+	screen.material_override = back
+	screen.position.z = -0.001
+	dash.add_child(screen)
+	# the numbers, scaled to fit inside that outline
+	var face := Node3D.new()
+	face.scale = Vector3.ONE * (0.42 if classic else 0.64)
+	dash.add_child(face)
+	_dash_speed = _dash_text(face, 120, Vector3(0.0 if classic else -0.025, 0.017, 0), Color("#e8fbff"))
+	var unit := _dash_text(face, 30, Vector3(0.062, 0.003, 0), Color("#8fb8c4"))
+	unit.text = "km/h"
+	unit.visible = not classic   # no room on the small round one
+	_dash_fuel = _dash_text(face, 28, Vector3(0, -0.047, 0), Color("#e8fbff"))
 	_dash_bar_mats.clear()
 	for color: String in ["#2b2f36", "#2ee6a6", "#ff4d5e"]:
 		var mat := StandardMaterial3D.new()
@@ -659,9 +783,10 @@ func _build_dashboard() -> void:
 		mat.albedo_color = Color(color)
 		_dash_bar_mats.append(mat)
 	_dash_bars.clear()
+	var step := 0.018 if classic else 0.023
 	for i in DASH_SEGMENTS:
-		var bar := LowPoly.box(dash, Vector3(0.021, 0.016, 0.002), Color.BLACK,
-			Vector3((i - (DASH_SEGMENTS - 1) * 0.5) * 0.025, -0.027, 0))
+		var bar := LowPoly.box(face, Vector3(step * 0.82, 0.014, 0.001), Color.BLACK,
+			Vector3((i - (DASH_SEGMENTS - 1) * 0.5) * step, -0.025, 0))
 		_dash_bars.append(bar)
 	_update_dashboard()
 
@@ -687,7 +812,10 @@ func _update_dashboard() -> void:
 	var lit := ceili(ratio * DASH_SEGMENTS)
 	for i in DASH_SEGMENTS:
 		_dash_bars[i].material_override = _dash_bar_mats[0] if i >= lit else _dash_bar_mats[2 if low else 1]
-	_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%sGAS %.1f L · %.0f km" % ["LOW " if low else "", fuel_liters, get_range_km()]
+	if _model_path == CLASSIC_PATH:
+		_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%s%.1f L" % ["LOW " if low else "", fuel_liters]
+	else:
+		_dash_fuel.text = "NO GAS" if ratio <= 0.0 else "%sGAS %.1f L · %.0f km" % ["LOW " if low else "", fuel_liters, get_range_km()]
 	_dash_fuel.modulate = Color("#ff4d5e") if low else Color("#e8fbff")
 
 

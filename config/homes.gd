@@ -57,6 +57,40 @@ static func design(id: String) -> Dictionary:
 	return {}
 
 
+## Your starting house (the room you walk into, see InteriorRoom): where things stand.
+## x, z in meters from the middle of the room (the door is at +z), r = quarter turns.
+const DEFAULT_HOUSE_LAYOUT: Array = [
+	{"id": "bed", "x": -3.0, "z": -2.25, "r": 0}, {"id": "cabinet", "x": -1.5, "z": -3.25, "r": 0},
+	{"id": "table", "x": 1.5, "z": -0.5, "r": 0}, {"id": "chair", "x": 1.0, "z": 0.25, "r": 2},
+	{"id": "chair", "x": 2.0, "z": 0.25, "r": 2}, {"id": "chair", "x": 1.5, "z": -1.25, "r": 0},
+	{"id": "fan", "x": -3.5, "z": 0.5, "r": 1}, {"id": "plant", "x": 3.5, "z": 3.0, "r": 0},
+]
+
+
+static func default_house_layout() -> Array:
+	return DEFAULT_HOUSE_LAYOUT.duplicate(true)
+
+
+## Price of a piece for your house in edit mode (cheaper than the mall's delivered furniture).
+static func house_price(id: String) -> int:
+	return maxi(50, int(round(int(furniture(id)["price"]) * Tuning.HOUSE_FURNITURE_PRICE_SCALE / 50.0)) * 50)
+
+
+## How much floor a piece takes (x, z) after `r` quarter turns.
+static func footprint(id: String, r: int) -> Vector2:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for part: Array in furniture(id).get("parts", []):
+		var size: Vector3 = part[0]
+		var at: Vector3 = part[1]
+		lo = Vector2(minf(lo.x, at.x - size.x * 0.5), minf(lo.y, at.z - size.z * 0.5))
+		hi = Vector2(maxf(hi.x, at.x + size.x * 0.5), maxf(hi.y, at.z + size.z * 0.5))
+	var s := hi - lo
+	if s.x == -INF:
+		s = Vector2(0.5, 0.5)
+	return Vector2(s.y, s.x) if posmod(r, 2) == 1 else s
+
+
 static func furniture(id: String) -> Dictionary:
 	for f: Dictionary in FURNITURE:
 		if f["id"] == id:

@@ -31,14 +31,14 @@ const BAG_COLORS := ["#2b2d31", "#1d3557", "#6b4f3a", "#4a5e38", "#9d0208"]
 const RIDER_GREEN := Color("#4b6b3c")
 const RIDER_PANTS := Color("#36373c")
 const RIDER_DARK := Color("#26272b")
-## Both riders and the street people share one art style, built in code by
-## tools/blender/make_sheet_people.py. (The earlier image-to-3D male rider is kept, unused,
-## in assets/characters/unused/.)
-const RIDER_MALE_MODEL := "res://assets/characters/rider_male.glb"
-const RIDER_FEMALE_MODEL := "res://assets/characters/rider_female.glb"
-const BILLIONAIRE_MODEL := "res://assets/characters/npc/billionaire.glb"
-## Detailed NPCs built by tools/blender/make_npc.py: "<type>_<m|f>.glb"
-const NPC_MODELS := "res://assets/characters/npc/%s_%s.glb"
+## Both riders are the flat low-poly ones from tools/blender/make_rider_lowpoly.py;
+## the street people by tools/blender/make_people_lowpoly.py.
+## (The previous riders are still at assets/characters/rider_male.glb and rider_female.glb.)
+const RIDER_MALE_MODEL := "res://assets/characters/rider_male_v2.glb"
+const RIDER_FEMALE_MODEL := "res://assets/characters/rider_female_v2.glb"
+const BILLIONAIRE_MODEL := "res://assets/characters/npc/billionaire_v2.glb"
+## Low-poly NPCs built by tools/blender/make_people_lowpoly.py: "<type>_<m|f>_v2.glb"
+const NPC_MODELS := "res://assets/characters/npc/%s_%s_v2.glb"
 
 # Body measurements (meters, adult). Teens and elders scale from these.
 const HIP_Y := 0.92
@@ -74,6 +74,18 @@ var _helmet_on := false
 var _stoop := 0.0         # elders lean forward a little
 var _time_offset := 0.0
 var _look: Dictionary = {}
+# Smooth changes between poses (skinned people only), see _show_blended().
+var _pose_name := ""        # set by the pose functions
+var _shown_name := ""       # the pose on screen last frame
+var _shown: Array = []      # joint turns and body position on screen last frame
+var _from: Array = []       # ...and when the pose last changed
+var _blend := 1.0           # 0 = still the old pose, 1 = fully the new one
+# Leaning with the way the person is really moving, see _physics_process().
+var _lean := Vector2.ZERO       # x = forward/back (negative = forward), y = sideways
+var _lean_speed := Vector2.ZERO # the lean is on a spring, so it settles after a stop
+var _last_at := Vector3.INF
+var _last_yaw := 0.0
+var _last_forward := 0.0
 ## Performance: hide this person beyond this distance (0 = always drawn). Set before building.
 var lod_distance := 0.0
 ## Performance: small NPCs can skip drawing shadows.
@@ -232,12 +244,21 @@ static func random_look(rng: RandomNumberGenerator, female: bool, kind: String =
 	if look["top"] == "dress":
 		look["bottom"] = "skirt"
 		look["bottom_color"] = look["top_color"]
-	# a detailed model for this kind of person, if one exists in assets/characters/npc/
+	# a detailed model for every kind of person, from assets/characters/npc/
+	if kind in ["kid", "lola", "lolo"]:
+		var who: String = "kid_f" if female else "kid_m"
+		if kind != "kid":
+			who = "lola_f" if female else "lolo_m"
+		look["model"] = "res://assets/characters/npc/%s_v2.glb" % who
+		look.erase("cap")
+		return look
 	var npc_type: String = {"vendor": "vendor", "student": "student", "office": "office_worker",
-		"call_center": "office_worker", "worker": "technician", "": ["pedestrian", "customer", "misc", "delivery", "fellow_rider"][rng.randi() % 5]}.get(kind, "")
+		"call_center": "office_worker", "worker": "technician", "teen": "student", "tita": "misc",
+		"nurse": "office_worker", "tourist": "pedestrian", "seaman": "customer", "chef": "vendor", "gamer": "student",
+		"buntis": "misc", "fiesta": "customer", "": ["pedestrian", "customer", "misc", "delivery", "fellow_rider"][rng.randi() % 5]}.get(kind, "")
 	if kind in ["enforcer", "customer", "pedestrian", "fellow_rider", "office_worker", "technician", "delivery", "misc"]:
 		npc_type = kind
-	if npc_type != "" and look.get("age", "adult") in ["adult", "teen"]:
+	if npc_type != "":
 		var path := NPC_MODELS % [npc_type, "f" if female else "m"]
 		if ResourceLoader.exists(path):
 			look["model"] = path
@@ -247,6 +268,17 @@ static func random_look(rng: RandomNumberGenerator, female: bool, kind: String =
 
 
 func build_look(look: Dictionary) -> void:
+	# nobody keeps the old blocky body: looks made by hand get a model that fits them
+	if not look.has("model"):
+		var woman: bool = look.get("body", "male") == "female"
+		var age: String = look.get("age", "adult")
+		var who: String = "pedestrian_f" if woman else "fellow_rider_m"
+		if age == "old":
+			who = "lola_f" if woman else "lolo_m"
+		elif age == "kid":
+			who = "kid_f" if woman else "kid_m"
+		look = look.duplicate()
+		look["model"] = "res://assets/characters/npc/%s_v2.glb" % who
 	_look = look
 	set_meta("look", look)
 	var female: bool = look.get("body", "male") == "female"
@@ -464,6 +496,8 @@ func _attach_skin(path: String) -> void:
 				mat.rim = 0.2
 				mat.rim_tint = 0.7
 	_bind_skin()
+	if _look.get("age", "adult") == "kid":
+		_skel.set_bone_pose_scale(_skel.find_bone("Head"), Vector3.ONE * 1.22)   # kids: bigger head
 	# the helmet sits on the model's head bone
 	var att := BoneAttachment3D.new()
 	att.name = "HelmetMount"
@@ -515,14 +549,87 @@ func _bind_skin() -> void:
 		_bone_map.append([pivot, align])
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_visible_in_tree():
+		_shown.clear()   # don't blend from an old pose when we reappear
 		return
 	if _skel != null:
-		_sync_skin()
+		_show_blended(delta)
 	elif not hand_targets.is_empty() and is_inside_tree():
 		_reach_simple("l", arm_l, forearm_l)
 		_reach_simple("r", arm_r, forearm_r)
+
+
+## Lean into a start, sit back when stopping, bank into turns.
+func _physics_process(delta: float) -> void:
+	if _skel == null or delta <= 0.0 or not is_visible_in_tree():
+		_last_at = Vector3.INF
+		return
+	var at := global_position
+	var ahead := -global_basis.z.normalized()
+	var yaw := atan2(-ahead.x, -ahead.z)
+	var forward := 0.0
+	var target := Vector2.ZERO
+	# (a jump of over a metre in one tick is a teleport, not running)
+	if _last_at != Vector3.INF and at.distance_to(_last_at) < 1.0:
+		forward = (at - _last_at).dot(ahead) / delta
+		# smoothed, so people who start at full speed still lean for a moment
+		var smooth := lerpf(_last_forward, forward, 1.0 - exp(-8.0 * delta))
+		var speed_up := (smooth - _last_forward) / delta
+		forward = smooth
+		var turning := wrapf(yaw - _last_yaw, -PI, PI) / delta
+		target.x = clampf(-speed_up * 0.012, -0.16, 0.11)
+		target.y = clampf(turning * maxf(forward, 0.0) * 0.012, -0.15, 0.15)
+	_last_at = at
+	_last_yaw = yaw
+	_last_forward = forward
+	_lean_speed += ((target - _lean) * 90.0 - _lean_speed * 11.0) * delta
+	_lean += _lean_speed * delta
+
+
+## How long it takes to ease into a pose, in seconds. 0 = switch at once.
+const BLEND_TIMES := {"jump_antic": 0.06, "jump_air": 0.12, "jump_land": 0.05, "sit": 0.0, "punch_l": 0.06, "punch_r": 0.06, "block": 0.08, "windup": 0.12}
+const BLEND_DEFAULT := 0.18
+
+
+## Draw the skin part-way between the old pose and the new one. The joints themselves are
+## put back afterwards, so the pose functions always see the values they set.
+func _show_blended(delta: float) -> void:
+	if is_ragdoll():
+		_shown.clear()
+		_sync_skin()
+		return
+	if _pose_name != _shown_name:
+		var time: float = BLEND_TIMES.get(_pose_name, BLEND_DEFAULT)
+		# getting on or off a seat moves the whole person, so that switches at once
+		var snap := _shown.is_empty() or time <= 0.0 or _shown_name == "sit"
+		_from = _shown.duplicate()
+		_blend = 1.0 if snap else 0.0
+		_shown_name = _pose_name
+	if _blend < 1.0:
+		_blend = minf(1.0, _blend + delta / float(BLEND_TIMES.get(_pose_name, BLEND_DEFAULT)))
+	var joints: Array[Node3D] = [_body, _upper, _head, arm_l, arm_r, forearm_l, forearm_r,
+		leg_l, leg_r, shin_l, shin_r]
+	var targets: Array[Vector3] = []
+	var body_at := _body.position
+	var w := smoothstep(0.0, 1.0, _blend)
+	_shown.resize(joints.size() + 1)
+	for i in joints.size():
+		var joint := joints[i]
+		targets.append(joint.rotation)
+		if _blend < 1.0:
+			joint.quaternion = (_from[i] as Quaternion).slerp(joint.quaternion, w)
+		_shown[i] = joint.quaternion
+	if _blend < 1.0:
+		_body.position = (_from[joints.size()] as Vector3).lerp(body_at, w)
+	_shown[joints.size()] = _body.position
+	# lean on top of standing, walking and running only
+	if _pose_name.begins_with("walk") or _pose_name.begins_with("idle"):
+		_body.rotation += Vector3(_lean.x, 0, _lean.y)
+	_sync_skin()
+	for i in joints.size():
+		joints[i].rotation = targets[i]
+	_body.position = body_at
 
 
 ## Simple body: turn the shoulder and elbow joints so the fist lands on the target.
@@ -668,7 +775,7 @@ func _sync_skin() -> Array[Transform3D]:
 		_skel.set_bone_pose_rotation(i, local.basis.orthonormalized().get_rotation_quaternion())
 		_skel.set_bone_pose_position(i, local.origin)
 		if _skel.get_bone_name(i) == "Head":
-			_skel.set_bone_pose_scale(i, Vector3.ONE * (0.001 if _first_person else 1.0))
+			_skel.set_bone_pose_scale(i, Vector3.ONE * (0.001 if _first_person else (1.22 if _look.get("age", "adult") == "kid" else 1.0)))
 		elif _skel.get_bone_name(i) == "RightHand":
 			_skel.set_bone_pose_scale(i, Vector3.ONE * (0.001 if hide_right_hand else 1.0))
 	return desired
@@ -774,6 +881,9 @@ func set_helmet(on: bool, pop: bool = false) -> void:
 
 ## Rain poncho (kapote) over the body. Safe to call every frame.
 func set_raincoat(on: bool, color: Color = Color("#f2c230")) -> void:
+	if _skel != null:
+		_set_fitted_raincoat(on, color)
+		return
 	var coat := _upper.get_node_or_null("Raincoat") as Node3D
 	if not on:
 		if coat != null:
@@ -797,7 +907,76 @@ func set_raincoat(on: bool, color: Color = Color("#f2c230")) -> void:
 		_part(coat, mesh, mat, Vector3(0, piece[3], 0), Vector3(1.0, 1.0, 0.72))
 
 
+static var _coat_shader: Shader
+
+
+## Plain glossy cloth, cut off straight at the hem.
+static func _raincoat_shader() -> Shader:
+	if _coat_shader == null:
+		_coat_shader = Shader.new()
+		_coat_shader.code = """shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 color : source_color;
+void fragment() {
+	if (UV2.x < 0.0) {
+		discard;
+	}
+	ALBEDO = color.rgb;
+	ROUGHNESS = 0.3;
+}
+"""
+	return _coat_shader
+
+
+## Skinned people: the coat is a copy of their torso, arms and thighs just above the skin,
+## so it lies on the body and bends with it.
+func _set_fitted_raincoat(on: bool, color: Color) -> void:
+	var old := _skel.find_children("Raincoat*", "MeshInstance3D", false, false)
+	if not on:
+		for coat in old:
+			_skel.remove_child(coat)
+			coat.queue_free()
+		return
+	if not old.is_empty():
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = _raincoat_shader()
+	mat.set_shader_parameter("color", color)
+	var bones := ["Hips", "Spine02", "Spine01", "Spine", "LeftShoulder", "RightShoulder",
+		"LeftArm", "LeftForeArm", "RightArm", "RightForeArm", "LeftUpLeg", "RightUpLeg"]
+	var knee := _skel.get_bone_global_rest(_skel.find_bone("LeftLeg")).origin
+	var hip := _skel.get_bone_global_rest(_skel.find_bone("LeftUpLeg")).origin
+	for node in _skin_root.find_children("*", "MeshInstance3D", true, false):
+		var body := node as MeshInstance3D
+		if body.skin == null:
+			continue
+		# the hem: a bit above the knees (measured in the mesh's own space)
+		var bind := body.skin.get_bind_pose(0)
+		var bone := _skel.find_bone(str(body.skin.get_bind_name(0)))
+		if bone < 0:
+			bone = body.skin.get_bind_bone(0)
+		var to_skel := _skel.get_bone_global_rest(bone) * bind
+		var up := (hip - knee).normalized()
+		var hem := knee.lerp(hip, 0.45)
+		var above := func(p: Vector3) -> float: return (to_skel * p - hem).dot(up)
+		var mesh := SkinCut.shell(body, _skel, bones, above, 0.012, mat)
+		if mesh.get_surface_count() == 0:
+			continue
+		var coat := MeshInstance3D.new()
+		coat.name = "Raincoat"
+		coat.mesh = mesh
+		coat.skin = body.skin
+		coat.layers = body.layers
+		coat.cast_shadow = body.cast_shadow
+		coat.visibility_range_end = body.visibility_range_end
+		_skel.add_child(coat, true)
+		coat.transform = _skel.global_transform.affine_inverse() * body.global_transform if body.is_inside_tree() else body.transform
+		coat.skeleton = NodePath("..")
+
+
 func has_raincoat() -> bool:
+	if _skel != null:
+		return not _skel.find_children("Raincoat*", "MeshInstance3D", false, false).is_empty()
 	return _upper.has_node("Raincoat")
 
 
@@ -934,6 +1113,7 @@ func walk(phase: float, amount: float) -> void:
 	if amount < 0.05:
 		_idle()
 		return
+	_pose_name = "walk"
 	var run := smoothstep(0.55, 0.9, amount)
 	var w := minf(1.0, amount * 1.6)
 	var swing := sin(phase)
@@ -952,13 +1132,64 @@ func walk(phase: float, amount: float) -> void:
 	var step := absf(cos(phase))
 	_body.position = Vector3(0, -(0.012 + 0.03 * run) * w * (1.0 - step), 0)
 	_body.rotation = Vector3(0, sin(phase) * 0.06 * w, swing * (0.035 if not _female else 0.06) * w)
-	_upper.rotation = Vector3(0.03 + 0.2 * run + _stoop, -sin(phase) * (0.12 + 0.06 * run) * w, -swing * 0.02 * w)
+	_upper.rotation = Vector3(-(0.03 + 0.24 * run + _stoop), -sin(phase) * (0.12 + 0.06 * run) * w, -swing * 0.02 * w)
 	# the head stays steady (looks where it's going)
-	_head.rotation = Vector3(-0.1 * run, -_upper.rotation.y - _body.rotation.y, 0)
+	_head.rotation = Vector3(0.14 * run + _stoop * 0.6, -_upper.rotation.y - _body.rotation.y, 0)
+
+
+# --- Jumping: dip, stretch, tuck, reach for the ground, squash -----------------
+
+## The dip before takeoff: knees bent, bending forward, arms swung back.
+func pose_jump_crouch() -> void:
+	_pose_name = "jump_antic"
+	_jump_joints(-0.22, -0.4, 0.8, -1.35, -0.8, 0.35)
+
+
+## In the air. `rise` is 1 right at takeoff, 0 at the top, negative when falling.
+func pose_jump_air(rise: float) -> void:
+	_pose_name = "jump_air"
+	var up := clampf(rise, 0.0, 1.0)             # stretched, arms thrown up
+	var down := clampf(-rise, 0.0, 1.0)          # legs reaching for the ground
+	var tuck := 1.0 - maxf(up, down)             # knees pulled up at the top
+	_jump_joints(0.0, -0.08 - tuck * 0.12, 0.15 + tuck * 0.9 + down * 0.25,
+		-0.25 - tuck * 1.3, 2.3 * up + 1.2 * tuck + 0.7 * down, 0.35)
+	# one leg a little ahead of the other
+	leg_l.rotation.x += 0.25
+	leg_r.rotation.x -= 0.15
+
+
+## Landing. t goes 0 -> 1: sink quickly, then stand up again.
+func pose_jump_land(t: float) -> void:
+	_pose_name = "jump_land"
+	var k := sin(clampf(t * 0.8 + 0.2, 0.0, 1.0) * PI)
+	_jump_joints(-0.3 * k, -0.45 * k, 0.95 * k, -1.7 * k, 0.55 * k, 0.4 * k)
+
+
+func _jump_joints(drop: float, bend: float, thigh: float, knee: float, arm: float, elbow: float) -> void:
+	_reset_upper()
+	_body.position = Vector3(0, drop, 0)
+	_body.rotation = Vector3.ZERO
+	leg_l.rotation = Vector3(thigh, 0, 0.06)
+	leg_r.rotation = Vector3(thigh, 0, -0.06)
+	shin_l.rotation = Vector3(knee, 0, 0)
+	shin_r.rotation = Vector3(knee, 0, 0)
+	_upper.rotation = Vector3(bend, 0, 0)
+	_head.rotation = Vector3(-bend * 0.6, 0, 0)
+	arm_l.rotation = Vector3(arm, 0, -0.2)
+	arm_r.rotation = Vector3(arm, 0, 0.2)
+	forearm_l.rotation = Vector3(elbow, 0, 0)
+	forearm_r.rotation = Vector3(elbow, 0, 0)
+
+
+## Seated rider: lean further forward (0 = normal riding position).
+func ride_lean(extra: float) -> void:
+	_upper.rotation.x = -0.22 - extra
+	_head.rotation.x = 0.18 + extra * 0.8
 
 
 ## Squatting down (sneaking). `amount` 0..1 = how fast you're creeping.
 func pose_crouch(phase: float, amount: float) -> void:
+	_pose_name = "crouch"
 	_reset_upper()
 	var s := sin(phase) * 0.3 * minf(1.0, amount * 3.0)
 	_body.position = Vector3(0, -0.4, 0)
@@ -974,16 +1205,45 @@ func pose_crouch(phase: float, amount: float) -> void:
 	forearm_r.rotation = Vector3(0.7, 0, 0)
 
 
+## Down on one knee beside an animal, both hands on its back / head. `stroke` moves them.
+func pose_kneel(stroke: float, low: bool) -> void:
+	_pose_name = "kneel"
+	_body.position = Vector3(0, -0.42, 0)
+	_body.rotation = Vector3.ZERO
+	leg_l.rotation = Vector3(1.5, 0, -0.08)       # front foot planted
+	shin_l.rotation = Vector3(-1.55, 0, 0)
+	leg_r.rotation = Vector3(0.1, 0, 0.06)        # other knee on the ground
+	shin_r.rotation = Vector3(-1.7, 0, 0)
+	_upper.rotation = Vector3(-0.55 if low else -0.28, 0, 0)
+	_head.rotation = Vector3(-0.15, 0, 0)
+	var reach := 0.75 if low else 0.8
+	arm_l.rotation = Vector3(reach - stroke * 0.5, 0, 0.12)
+	arm_r.rotation = Vector3(reach + 0.2 + stroke, 0, -0.1)
+	forearm_l.rotation = Vector3(0.45, 0, 0)
+	forearm_r.rotation = Vector3(0.4 - stroke * 0.5, 0, 0)
+
+
 ## Cradling something in front of you (on top of walk / crouch). `stroke` moves the right hand.
-func pose_hold(stroke: float) -> void:
-	arm_l.rotation = Vector3(0.55, 0, -0.12)
-	forearm_l.rotation = Vector3(1.35, 0, 0)
-	arm_r.rotation = Vector3(0.75 + stroke, 0, 0.12)
-	forearm_r.rotation = Vector3(1.1 - stroke, 0, 0)
+func pose_hold(stroke: float, wide: bool = false) -> void:
+	if not _pose_name.ends_with("+hold"):
+		_pose_name += "+hold"
+	# a hug: left arm underneath, right hand stroking, both wrapped in, head bent to look
+	arm_l.rotation = Vector3(0.6, 0, 0.1)
+	forearm_l.rotation = Vector3(1.4, 0, 0.55)
+	arm_r.rotation = Vector3(0.85 + stroke, 0, -0.1)
+	forearm_r.rotation = Vector3(1.25 - stroke, 0, -0.5)
+	_head.rotation.x = -0.28
+	if wide:   # a dog across your chest: one arm under its chest, one under its rear
+		arm_l.rotation = Vector3(0.7, 0, -0.18)
+		forearm_l.rotation = Vector3(1.15, 0, 0.25)
+		arm_r.rotation = Vector3(0.7 + stroke * 0.5, 0, 0.18)
+		forearm_r.rotation = Vector3(1.15, 0, -0.25)
+		_head.rotation.x = -0.05
 
 
 ## Standing still: breathing, shifting weight now and then, looking around.
 func _idle() -> void:
+	_pose_name = "idle"
 	var t := _clock()
 	var shift := sin(t * 0.37)                       # slow weight shift from foot to foot
 	_body.position = Vector3(shift * 0.015, 0, 0)
@@ -993,7 +1253,7 @@ func _idle() -> void:
 	shin_l.rotation = Vector3(-maxf(0.0, -shift) * 0.12, 0, 0)   # the relaxed leg bends a little
 	shin_r.rotation = Vector3(-maxf(0.0, shift) * 0.12, 0, 0)
 	var breathe := sin(t * 1.7)
-	_upper.rotation = Vector3(0.02 + breathe * 0.015 + _stoop, 0, -shift * 0.025)
+	_upper.rotation = Vector3(-(0.02 + breathe * 0.015 + _stoop), 0, -shift * 0.025)
 	arm_l.rotation = Vector3(0.04, 0, -0.1 - breathe * 0.02)
 	arm_r.rotation = Vector3(0.04, 0, 0.1 + breathe * 0.02)
 	forearm_l.rotation = Vector3(0.18, 0, 0)
@@ -1006,6 +1266,7 @@ func _idle() -> void:
 ## Seated on a motor: thighs forward, shins down to the footboard.
 ## `arm_angle`: 1.15 = hands on the handlebar (rider), ~0.7 = holding on (passenger).
 func pose_sit(arm_angle: float = 1.15, on_bench: bool = false) -> Array[Transform3D]:
+	_pose_name = "sit"
 	_reset_upper()
 	# The jeepney floor sits higher relative to the cushion than the scooter footboard.
 	var thigh := 1.72 if on_bench else 1.4
@@ -1034,73 +1295,109 @@ func pose_stand() -> void:
 
 # --- Fight animations -------------------------------------------------------------
 
-## Fighting stance: side-on, knees bent, fists up, bouncing on the toes.
+## Fighting stance: low and side-on, left foot and shoulder forward, fists up, weaving.
+## (Leaning: a NEGATIVE x turn on the spine or head tips it forward, toward the opponent.)
 func pose_guard() -> void:
+	_pose_name = "guard"
 	var t := _clock()
 	var bounce := sin(t * 7.5)
-	_body.position = Vector3(0, -0.05 + bounce * 0.012, 0)
-	_body.rotation = Vector3(0, 0.25, 0)                      # left side toward the opponent
-	leg_l.rotation = Vector3(0.3, 0, 0.06)                    # left foot forward
-	leg_r.rotation = Vector3(-0.22, 0, -0.08)
-	shin_l.rotation = Vector3(-0.45 - bounce * 0.05, 0, 0)
-	shin_r.rotation = Vector3(-0.3 - bounce * 0.05, 0, 0)
-	_upper.rotation = Vector3(0.14, -0.2, 0)                  # shoulders square up again
-	_head.rotation = Vector3(0.1, -0.05, 0)                   # chin down
-	arm_l.rotation = Vector3(1.2, 0, 0.3)
-	arm_r.rotation = Vector3(1.05, 0, -0.32)
+	var weave := sin(t * 2.6)                                   # head and shoulders move side to side
+	_body.position = Vector3(weave * 0.035, -0.1 + bounce * 0.012 - absf(weave) * 0.015, 0)
+	_body.rotation = Vector3(0, -0.35, 0)
+	leg_l.rotation = Vector3(0.55, 0, -0.12)                    # wide stance, left foot forward
+	leg_r.rotation = Vector3(-0.15, 0, 0.14)
+	shin_l.rotation = Vector3(-0.95 - bounce * 0.05, 0, 0)
+	shin_r.rotation = Vector3(-0.6 - bounce * 0.05, 0, 0)
+	_upper.rotation = Vector3(-0.22, 0.22, -weave * 0.09)       # hunched forward, shoulders squared
+	_head.rotation = Vector3(0.1, 0.12, weave * 0.07)           # eyes stay on the opponent
+	arm_l.rotation = Vector3(1.3, 0, 0.3)
+	arm_r.rotation = Vector3(1.15, 0, -0.32)
 	forearm_l.rotation = Vector3(1.45, 0, 0)
 	forearm_r.rotation = Vector3(1.65, 0, 0)
 
 
-## A punch thrown from the guard. `t` 0..1 (out and back). The whole body turns into it.
-func pose_punch(right_arm: bool, t: float) -> void:
+## A punch thrown from the guard. `t` 0..1: fast out (lands at 0.45), slower back.
+## Left straight = jab, right straight = cross, `hook` = a round swing from the side.
+func pose_punch(right_arm: bool, t: float, hook: bool = false) -> void:
 	pose_guard()
-	var reach := sin(clampf(t, 0.0, 1.0) * PI)
+	_pose_name = "punch_r" if right_arm else "punch_l"
+	t = clampf(t, 0.0, 1.0)
+	var reach := sin(t / 0.45 * PI * 0.5) if t < 0.45 else cos((t - 0.45) / 0.55 * PI * 0.5)
 	var arm := arm_r if right_arm else arm_l
 	var fore := forearm_r if right_arm else forearm_l
-	arm.rotation.x = lerpf(arm.rotation.x, 1.6, reach)
-	arm.rotation.z = lerpf(arm.rotation.z, 0.0, reach)
-	fore.rotation.x = lerpf(fore.rotation.x, 0.05, reach)
-	var turn := (0.55 if right_arm else -0.35) * reach         # hips and shoulders rotate into it
+	var side := 1.0 if right_arm else -1.0          # +y turns bring the right shoulder forward
+	var turn := 0.0
+	if hook:
+		var swing := smoothstep(0.1, 0.55, t)       # elbow goes out wide, then whips across
+		arm.rotation = arm.rotation.lerp(Vector3(1.6, side * lerpf(-1.1, 0.5, swing), 0.0), reach)
+		fore.rotation = fore.rotation.lerp(Vector3(0.0, 0.0, -side * 1.35), reach)
+		turn = side * lerpf(-0.35, 0.85, swing) * reach
+	else:
+		arm.rotation = arm.rotation.lerp(Vector3(1.75, 0.0, 0.0), reach)
+		fore.rotation.x = lerpf(fore.rotation.x, 0.05, reach)
+		turn = side * (0.65 if right_arm else 0.3) * reach      # the cross puts more body into it
+	var power := 1.0 if (right_arm or hook) else 0.6
 	_body.rotation.y += turn * 0.4
 	_upper.rotation.y += turn
-	_upper.rotation.x += 0.15 * reach                          # lean in
-	_body.position.z -= 0.1 * reach                            # step through
-	(leg_r if right_arm else leg_l).rotation.x -= 0.15 * reach  # back foot pushes
+	_upper.rotation.x -= 0.2 * reach * power                    # lean in
+	_head.rotation.y -= turn * 1.2                              # keep looking ahead
+	_body.position.z -= 0.17 * reach * power                    # step through
+	(leg_r if right_arm else leg_l).rotation.x -= 0.2 * reach * power   # back foot pushes
 
 
 ## Cocking the arm back before a punch (so you can see it coming and block or dodge).
-func pose_windup(right_arm: bool) -> void:
+func pose_windup(right_arm: bool, hook: bool = false) -> void:
 	pose_guard()
+	_pose_name = "windup"
 	var arm := arm_r if right_arm else arm_l
-	arm.rotation.x = 0.35
-	arm.rotation.z = -0.45 if right_arm else 0.45
-	(forearm_r if right_arm else forearm_l).rotation.x = 1.95
-	_upper.rotation.y += -0.45 if right_arm else 0.45           # shoulders turn back
+	var fore := forearm_r if right_arm else forearm_l
+	var side := 1.0 if right_arm else -1.0
+	if hook:
+		arm.rotation = Vector3(1.4, -side * 1.15, 0.0)          # elbow out to the side
+		fore.rotation = Vector3(0.0, 0.0, -side * 1.5)
+	else:
+		arm.rotation = Vector3(0.35, 0.0, side * 0.45)
+		fore.rotation.x = 1.95
+	_upper.rotation.y -= side * 0.45                            # shoulders turn back
 	_body.position.y -= 0.02
 
 
-## Blocking: hunched behind both forearms.
+## Blocking: ducked behind both forearms.
 func pose_block() -> void:
 	pose_guard()
-	_body.position.y = -0.08
-	_upper.rotation = Vector3(0.32, -0.05, 0)
-	_head.rotation = Vector3(0.25, 0, 0)
-	arm_l.rotation = Vector3(1.85, 0, 0.42)
-	arm_r.rotation = Vector3(1.85, 0, -0.42)
+	_pose_name = "block"
+	_body.position.y = -0.14
+	leg_l.rotation.x += 0.15
+	shin_l.rotation.x -= 0.3
+	shin_r.rotation.x -= 0.15
+	_upper.rotation = Vector3(-0.4, 0.2, 0)
+	_head.rotation = Vector3(0.05, 0.1, 0)
+	arm_l.rotation = Vector3(1.95, 0, 0.42)
+	arm_r.rotation = Vector3(1.95, 0, -0.42)
 	forearm_l.rotation = Vector3(1.35, 0, 0)
 	forearm_r.rotation = Vector3(1.35, 0, 0)
 
 
-## Getting hit: snapped back, `amount` 1 -> 0 as it wears off.
+## Getting hit: head and chest snap back and twist, the guard drops open.
+## `amount` 1 -> 0 as it wears off.
 func pose_flinch(amount: float) -> void:
-	_upper.rotation.x -= 0.4 * amount
-	_head.rotation.x -= 0.35 * amount
-	_body.position.z += 0.06 * amount
+	_upper.rotation.x += 0.55 * amount
+	_upper.rotation.y -= 0.3 * amount
+	_head.rotation.x += 0.45 * amount
+	_head.rotation.y += 0.35 * amount
+	arm_l.rotation.x -= 0.6 * amount
+	arm_r.rotation.x -= 0.45 * amount
+	arm_l.rotation.z -= 0.55 * amount
+	arm_r.rotation.z += 0.55 * amount
+	shin_l.rotation.x -= 0.2 * amount
+	shin_r.rotation.x -= 0.2 * amount
+	_body.position.z += 0.12 * amount
+	_body.position.y -= 0.03 * amount
 
 
 ## Arms up, a little hop.
 func pose_victory() -> void:
+	_pose_name = "victory"
 	_reset_upper()
 	var t := _clock()
 	_body.position = Vector3(0, absf(sin(t * 5.0)) * 0.05, 0)
@@ -1119,6 +1416,7 @@ func pose_victory() -> void:
 ## Waving at you (waiting passengers).
 func pose_wave() -> void:
 	_idle()
+	_pose_name = "wave"
 	var t := _clock()
 	arm_r.rotation = Vector3(0, 0, 2.6 + sin(t * 7.0) * 0.35)
 	forearm_r.rotation = Vector3(0.3 + sin(t * 7.0) * 0.25, 0, 0)

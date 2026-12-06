@@ -44,10 +44,12 @@ func setup(p_graph: RoadGraph, p_target_fn: Callable) -> void:
 	_model.add_child(cop)
 	cop.build_look({"body": "male", "skin": Color("#b97d4f"), "hair": "buzz", "hair_color": Color("#1a1410"),
 		"top": "longsleeve", "top_color": Color("#1d3557"), "bottom": "pants", "bottom_color": Color("#1d3557"),
-		"helmet": Color("#f1f3f5")})
+		"helmet": Color("#f1f3f5"), "model": CharacterModel.NPC_MODELS % ["enforcer", "m"]})
 	cop.pose_sit()
 	cop.position = Vector3(0, -0.1, 0.3)
+	_model.remove_child(cop)      # a skinned person can't be merged into the motor's mesh
 	MeshMerger.merge(_model, [_light_r, _light_b])
+	_model.add_child(cop)
 	LowPoly.label(self, "PULIS", Vector3(0, 2.3, 0), 0.32)
 	_siren = AudioStreamPlayer3D.new()
 	_siren.stream = Sfx.siren()

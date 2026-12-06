@@ -21,6 +21,12 @@ func _enter_tree() -> void:
 	_keys("crouch", [KEY_CTRL])
 	_buttons("crouch", [JOY_BUTTON_B])
 
+	# Space jumps on foot; on the motor Space is the handbrake, so the hop is Q.
+	_keys("jump", [KEY_SPACE])
+	_buttons("jump", [JOY_BUTTON_LEFT_SHOULDER])
+	_keys("bike_hop", [KEY_Q])
+	_buttons("bike_hop", [JOY_BUTTON_LEFT_SHOULDER])
+
 	# --- Camera look (mouse look is handled directly in FollowCamera) ---
 	_axis("look_left", JOY_AXIS_RIGHT_X, -1.0)
 	_axis("look_right", JOY_AXIS_RIGHT_X, 1.0)
@@ -62,6 +68,12 @@ func _enter_tree() -> void:
 	# --- Menus / UI ---
 	_keys("phone", [KEY_TAB])
 	_buttons("phone", [JOY_BUTTON_BACK])
+	_keys("inventory", [KEY_I])
+	# House edit mode (inside your house)
+	_keys("edit_mode", [KEY_B])
+	_keys("edit_rotate", [KEY_R])
+	_keys("edit_delete", [KEY_DELETE, KEY_X])
+	_keys("edit_add", [KEY_N])
 	_keys("pause", [KEY_ESCAPE])
 	_buttons("pause", [JOY_BUTTON_START])
 	_keys("toggle_help", [KEY_F1])

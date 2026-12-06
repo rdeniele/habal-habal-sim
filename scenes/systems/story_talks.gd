@@ -77,9 +77,13 @@ func _show_person(who: String, on: bool) -> void:
 	add_child(person)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(who)
-	var look: Dictionary = CharacterModel.random_look(rng, who == "nanay", "")
+	var look: Dictionary = CharacterModel.random_look(rng, who != "rider", "")
 	if who == "nanay":
-		look["model"] = "res://assets/characters/npc/nanay.glb"
+		look["model"] = "res://assets/characters/npc/nanay_v2.glb"
+	elif who == "rider":
+		look["model"] = "res://assets/characters/npc/dodo_v2.glb"   # tools/blender/make_dodo_lowpoly.py
+	elif who == "vendor":
+		look["model"] = "res://assets/characters/npc/neneng_v2.glb"
 	look["helmet"] = Color(0, 0, 0, 0)
 	person.build_with_look(NAMES[who], look)
 	person.add_name_tag(NAMES[who] + "  (!)")

@@ -10,13 +10,12 @@ signal sell_pressed
 signal upgrade_pressed(part_id: String, level: int)
 signal closed
 
-const INK := Color("#1d2733")
-const MUTED := Color("#6b7785")
-const TEAL := Color("#14a39a")
+const INK := UiStyle.TEXT
+const MUTED := UiStyle.MUTED
+const TEAL := UiStyle.YELLOW
 
 var _ctx: Dictionary = {}
 var _rows: VBoxContainer
-var _wallet: Label
 var _footer: HBoxContainer
 var _subtitle: Label
 var _color_choice: Dictionary = {}   # motor id -> chosen color index
@@ -26,7 +25,7 @@ var _tabs: HBoxContainer
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color(0, 0, 0, 0.5)
+	UiStyle.blur_behind(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
@@ -35,7 +34,7 @@ func _ready() -> void:
 	add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(760, 0)
-	panel.add_theme_stylebox_override("panel", _box(Color("#f4f7f9"), 20, 20))
+	panel.add_theme_stylebox_override("panel", _box(UiStyle.PANEL, 16, 20))
 	center.add_child(panel)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
@@ -45,13 +44,8 @@ func _ready() -> void:
 	col.add_child(head)
 	var titles := VBoxContainer.new()
 	head.add_child(titles)
-	_label(titles, "MOTOR SHOP", 26, INK)
+	UiStyle.title_tab(titles, "motorcycle", "Motor Shop")
 	_subtitle = _label(titles, "", 14, MUTED)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(spacer)
-	_wallet = _label(head, "", 24, Color("#e0a800"))
-	_wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	_tabs = HBoxContainer.new()
 	_tabs.add_theme_constant_override("separation", 8)
@@ -103,7 +97,6 @@ func _rebuild() -> void:
 	var current_id: String = _ctx["current_id"]
 	var tutorial: bool = _ctx.get("tutorial", false)
 	var rental_out: bool = _ctx.get("rental_out", false)
-	_wallet.text = Economy.format_peso(money)
 	_subtitle.text = "Buy = pay once, yours forever.  Rent = take it for the day, return it here and pay %s." \
 		% Economy.format_peso(Economy.RENT_PER_DAY)
 
@@ -118,7 +111,7 @@ func _rebuild() -> void:
 		show_upgrades = false
 	else:
 		for tab: Array in [["Motors", false], ["Upgrades", true]]:
-			var b := _button(_tabs, str(tab[0]), TEAL if show_upgrades == tab[1] else Color("#9aa5b1"))
+			var b := UiStyle.button(_tabs, str(tab[0]), show_upgrades == tab[1], "wrench" if tab[1] else "motorcycle")
 			b.custom_minimum_size.x = 140
 			var upgrades_tab: bool = tab[1]
 			b.pressed.connect(func() -> void:
@@ -165,15 +158,13 @@ func _make_row(m: Dictionary, money: int, mode: String, current_id: String, trad
 	chosen = clampi(chosen, 0, colors.size() - 1)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Color.WHITE, 14, 12))
+	card.add_theme_stylebox_override("panel", _box(UiStyle.CARD, 14, 12))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	card.add_child(row)
 
-	# Big color preview
-	var preview := ColorRect.new()
-	preview.custom_minimum_size = Vector2(54, 54)
-	preview.color = Color(str(colors[chosen]))
+	# A picture of the motor in the chosen color
+	var preview := ModelThumb.make("motor:%s:%s" % [id, colors[chosen]], Vector2(150, 96))
 	preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(preview)
 
@@ -204,7 +195,7 @@ func _make_row(m: Dictionary, money: int, mode: String, current_id: String, trad
 		var c := Color(str(colors[i]))
 		var sb := _box(c, 5, 0)
 		if i == chosen:
-			sb.border_color = INK
+			sb.border_color = UiStyle.YELLOW
 			sb.set_border_width_all(2)
 		for st: String in ["normal", "hover", "pressed"]:
 			sw.add_theme_stylebox_override(st, sb)
@@ -228,6 +219,7 @@ func _make_row(m: Dictionary, money: int, mode: String, current_id: String, trad
 		else:   # the old motor is worth more than this one
 			buy_text = "Swap, get %s back" % Economy.format_peso(-net)
 	var buy := _button(buy_col, buy_text, Color("#2ecc71"))
+	UiStyle.style_button(buy, true)
 	buy.custom_minimum_size.x = 210
 	buy.disabled = owns_this or net > money
 	buy.pressed.connect(func() -> void: purchase.emit(id, chosen, "buy"))
@@ -253,7 +245,7 @@ func _build_upgrades(money: int, mode: String) -> void:
 		var level := int(fitted.get(id, 0))
 		var any_order: bool = id in Upgrades.REPAINT_ONLY
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _box(Color.WHITE, 14, 12))
+		card.add_theme_stylebox_override("panel", _box(UiStyle.CARD, 14, 12))
 		_rows.add_child(card)
 		var col := VBoxContainer.new()
 		card.add_child(col)
@@ -312,6 +304,6 @@ func _button(parent: Control, text: String, c: Color) -> Button:
 	b.add_theme_stylebox_override("normal", _box(c, 10, 6))
 	b.add_theme_stylebox_override("hover", _box(c.lightened(0.1), 10, 6))
 	b.add_theme_stylebox_override("pressed", _box(c.darkened(0.15), 10, 6))
-	b.add_theme_stylebox_override("disabled", _box(Color("#c3cbd3"), 10, 6))
+	b.add_theme_stylebox_override("disabled", _box(Color(0.2, 0.21, 0.23), 10, 6))
 	parent.add_child(b)
 	return b

@@ -61,6 +61,8 @@ func _check(ok: bool, what: String) -> void:
 
 
 func _shot(n: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	for i in 6:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
